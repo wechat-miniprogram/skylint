@@ -115,10 +115,16 @@ fn visual_style_absent_props(&self) -> VisualStyleProps {
 
 **三、读了也不可信**
 
-- **`width` / `height` 只在该节点真的被布局时可信**。Skyline 对没被展开/没被布局的子树一律报
-  `0px`：tabs 页 515 个配对节点只有 40 个 `width` 相同，162 个是 `0px` 对 `60px`（未激活的 tab
-  面板是 `display: none`，面板内子节点全为 0）。两端都渲染了的页面上则完全可比——collections 页
-  63 个配对节点的 `width` 差异全部落在 0.1px 内（rpx 舍入）。用例必须是元素模式、目标可见且已布局。
+- **`width` / `height` 只在块级/弹性盒上可比**。差异不是布局，是口径：Skyline 对 `display: inline`
+  和 `display: none` 的元素报 `0px`，WebView 报 `auto`（或保留上一次布局值）——同一个工程实测
+  35 个 inline 节点、7 个 none 节点全是这个模式。block / flex 盒子上两端完全可比（collections 页
+  63 个配对节点的 `width` 差异全部落在 0.1px 内）。用例的目标元素要么是块级盒，要么先确认
+  `display` 不是 inline / none。
+- **两端必须是同一个页面状态**。真实页面的激活项、懒加载完成度每轮都可能不同（tabs 页两轮
+  抓到的激活 tab 不是同一个），而配对是按「祖先链 + 同级序号」做的，状态一变就会把两个不同元素
+  配在一起。本清单里 `flex-shrink`、`font-weight`、`border: 0.5px`、`display: none` 的假发现全部
+  来自这一类错位。采集后先比节点总数，再用「标签 + 完整 class 串 + bbox 相近」过滤，最后仍要
+  抽几个人工核对。
 - **内置组件的宿主与内部节点不要断言属性**。两套内置组件用不同写法达成同一视觉效果：`button`
   在 Skyline 是 `display: flex; justify-content: center`、在 WebView 是块级 + `text-align: center`；
   `text` 是 `block` 对 `inline`。这些差异已由 `inline-run`、`text-box-property`、
@@ -128,9 +134,10 @@ fn visual_style_absent_props(&self) -> VisualStyleProps {
   机制未查实，不能作为可比属性。
 - **整宽容器的 `width` 会差一个滚动条**（Skyline 375、WebView 360），属宿主环境差异。
 
-实测过的「看起来可疑、其实一致」的两项，别再重复排查：`flex-shrink`（8 组用例两端逐项相等，
+实测过的「看起来可疑、其实一致」的三项，别再重复排查：`flex-shrink`（8 组用例两端逐项相等，
 包括 `flex: 1` / `flex: none` / `flex: 0 0 auto` 的 shorthand 解析）、`border: 0.5px solid`
-（两端都是 `0.5px` / `solid`，同样是两端同值）。
+（两端都是 `0.5px` / `solid`）、`font-weight`（源码 `css/css_properties/font_weight.cc` 把数值
+四舍五入到百位、序列化 W100~W900，数值字重完全支持）。三者在工程页面上出现差异都是状态错位。
 
 
 规则级夹具（不是用例级）：
