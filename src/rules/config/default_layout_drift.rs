@@ -55,6 +55,11 @@ impl Rule for DefaultLayoutDrift {
         VISUAL_CASES
     }
 
+    /// 主张的就是默认布局的落差：未开 defaultDisplayBlock 时 Skyline 目标元素是 flex 列，WebView 是 block。
+    fn visual_style_props(&self) -> crate::rules::VisualStyleProps {
+        &[("#target", &["display", "flex-direction", "align-items"])]
+    }
+
     fn check(&self, project: &Project) -> Vec<Diagnostic> {
         if !super::applicable_renderer_options(project) {
             return Vec::new();

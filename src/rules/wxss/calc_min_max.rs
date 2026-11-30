@@ -74,6 +74,11 @@ impl Rule for CalcMinMax {
         VISUAL_CASES
     }
 
+    /// 主张的就是这个属性：`min()` 求值失败让整条 `width` 失效，回落 auto 后两端宽度不同。
+    fn visual_style_props(&self) -> crate::rules::VisualStyleProps {
+        &[("#target", &["width"])]
+    }
+
     fn check(&self, project: &Project) -> Vec<Diagnostic> {
         visit_declarations(project, |sheet, _rule, decl, out| {
             let doc = &sheet.doc;

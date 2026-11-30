@@ -4,6 +4,7 @@
 //! 「值的个数/结构」类限制各占一个文件。它们共用 [`visit_rules`] /
 //! [`visit_declarations`] 两层遍历与 [`value_util`] 的值分词工具。
 
+pub mod absolute_containing_block;
 pub mod border_radius_per_side_color;
 pub mod box_sizing;
 pub mod button_after_reset;
@@ -42,6 +43,7 @@ pub mod value_degraded;
 pub mod value_util;
 pub mod vendor_prefix;
 
+pub use absolute_containing_block::AbsoluteContainingBlock;
 pub use border_radius_per_side_color::BorderRadiusPerSideColor;
 pub use box_sizing::BoxSizing;
 pub use button_after_reset::ButtonAfterReset;

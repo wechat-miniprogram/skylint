@@ -89,6 +89,11 @@ impl Rule for LegacyFlexbox {
         VISUAL_CASES
     }
 
+    /// 主张的就是这个属性：老式弹性盒整块失效后，目标元素在两端落到不同的 display（block / flex）。
+    fn visual_style_props(&self) -> crate::rules::VisualStyleProps {
+        &[("#target", &["display"])]
+    }
+
     fn check(&self, project: &Project) -> Vec<Diagnostic> {
         let mut docs: HashMap<String, Option<Rc<WxmlDoc>>> = HashMap::new();
         visit_matching_rules(project, |sheet, rule, out| {

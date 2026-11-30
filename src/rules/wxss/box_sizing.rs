@@ -77,6 +77,11 @@ impl Rule for BoxSizing {
         VISUAL_CASES
     }
 
+    /// 主张的就是这几个属性：同一份尺寸声明下两端 `box-sizing` 不同，内容盒尺寸随之不同。
+    fn visual_style_props(&self) -> crate::rules::VisualStyleProps {
+        &[("#target", &["box-sizing", "width", "height"])]
+    }
+
     fn check(&self, project: &Project) -> Vec<Diagnostic> {
         let mut out = visit_declarations(project, |sheet, _rule, decl, out| {
             let doc = &sheet.doc;

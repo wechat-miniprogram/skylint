@@ -22,6 +22,7 @@
 #   VISUAL_OUT     产物目录（默认 <repo>/.tmp/visual）
 #   CHUNK_SIZE     每块 case 数（默认 8）
 #   RESUME=1       断点续跑（等价 --resume）
+#   VISUAL_ONLY=a,b 只跑 slug 含这些子串的用例
 set -euo pipefail
 
 RESUME="${RESUME:-0}"
@@ -318,6 +319,22 @@ ALL_SLUGS=()
 while IFS= read -r slug; do
   [[ -n "$slug" ]] && ALL_SLUGS+=("$slug")
 done < <(read_slugs "$OUT/probe-sky/cases.json")
+
+# VISUAL_ONLY=a,b：只跑 slug 含这些子串的用例（改采集/判定逻辑时做定向回归）。
+if [[ -n "${VISUAL_ONLY:-}" ]]; then
+  FILTERED=()
+  IFS=',' read -ra PATTERNS <<<"$VISUAL_ONLY"
+  for slug in "${ALL_SLUGS[@]}"; do
+    for pattern in "${PATTERNS[@]}"; do
+      if [[ -n "$pattern" && "$slug" == *"$pattern"* ]]; then
+        FILTERED+=("$slug")
+        break
+      fi
+    done
+  done
+  ALL_SLUGS=("${FILTERED[@]}")
+  log "VISUAL_ONLY=$VISUAL_ONLY → ${#ALL_SLUGS[@]} 条用例"
+fi
 TOTAL=${#ALL_SLUGS[@]}
 if (( TOTAL == 0 )); then
   echo "cases.json 里没有 case，检查 rule_visual_cases 输出" >&2

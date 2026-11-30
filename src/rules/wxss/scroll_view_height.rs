@@ -71,6 +71,11 @@ impl Rule for ScrollViewHeight {
         VISUAL_CASES
     }
 
+    /// 主张就是这个盒子没有高度：WebView 由内容撑到 180px，Skyline 只认 CSS、塌成 0。
+    fn visual_style_props(&self) -> crate::rules::VisualStyleProps {
+        &[("#target", &["height"])]
+    }
+
     fn check(&self, project: &Project) -> Vec<Diagnostic> {
         let mut out = Vec::new();
 

@@ -293,6 +293,11 @@ impl Rule for TransitionProperty {
         VISUAL_CASES
     }
 
+    /// 主张的就是这个属性：整条 transition 解析失败后 Skyline 的 property 回落到 all，WebView 保留属性名列表。
+    fn visual_style_props(&self) -> crate::rules::VisualStyleProps {
+        &[("#target", &["transition-property"])]
+    }
+
     fn check(&self, project: &Project) -> Vec<Diagnostic> {
         visit_declarations(project, |sheet, rule, decl, out| {
             let doc = &sheet.doc;

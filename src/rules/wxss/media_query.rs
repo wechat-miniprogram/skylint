@@ -51,6 +51,11 @@ impl Rule for MediaQuery {
         VISUAL_CASES
     }
 
+    /// 主张的就是这两个属性：条件恒不成立，WebView 保持 40px 蓝底，Skyline 无条件吃进 160px 红底。
+    fn visual_style_props(&self) -> crate::rules::VisualStyleProps {
+        &[("#target", &["background-color", "height"])]
+    }
+
     fn check(&self, project: &Project) -> Vec<Diagnostic> {
         let mut out = Vec::new();
         let mut reported: HashSet<(String, usize)> = HashSet::new();

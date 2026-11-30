@@ -33,7 +33,54 @@ impl Rule for X {
   在两侧 bbox 的**交集**里算像素差（`rectPixelDiffPctOwn`）。
 - `target` 为空串：整页模式，按整页像素差判定。组件内部节点从页面层查不到（选择器不跨组件边界），
   需要观察组件内部时用这个模式，并在 `note` 里写明证据强度弱于元素模式。
-- `expect`：`Differ`（两端必须不同）或 `Same`（阴性对照，两端必须一致）。`Same` 用来证明框架
+- `expect`：`Differ`（两端必须不同）或 `Same`（阴性对照，两端必须一致）。
+### 计算样式比对（元素模式）
+
+像素能证明「两端不一样」，但证明不了「差在哪个属性」。规则想直接主张属性值差时，实现
+`visual_style_props`：
+
+```rust
+fn visual_style_props(&self) -> VisualStyleProps {
+    &[("#target", &["box-sizing", "width", "height"])]
+}
+```
+
+- 键是用例的 `target` 选择器，值是要在两端取 computed style 的属性名，写 CSS 的 kebab-case
+  （`box-sizing`、`padding-left`；与 `SKYLINE_COMPUTED_PROPERTIES` 一致，注册表测试会挡 camelCase）。
+- 采集器对这些用例在两端各调一次 `fields({ computedStyle })`，**按属性值判定**
+  (`differ` = 至少一个不同，`same` = 全部相同)，像素结论降级为旁证（`pixelVerdict`）。
+- 值比较带归一化：颜色按 rgba（alpha 归一到 0~1）、px 长度容差 0.5px（rpx 换算的亚像素差），
+  其余按原值严格比对；报告里逐属性列出两端原值。
+- 只对元素模式生效。整页模式没有节点身份，不做属性比对。
+
+### 「Skyline 侧不该有这个属性」
+
+属性本身不被 Skyline 实现（`text-transform` / `float` / `text-indent` / `outline-*` …）时，
+没法比「值」，改成断言「有没有」：
+
+```rust
+fn visual_style_absent_props(&self) -> VisualStyleProps {
+    &[("#target", &["text-transform", "float", "text-indent"])]
+}
+```
+
+采集器要求 **Skyline 侧取不到值（空串）、WebView 侧有值**，两个条件都成立才算差异证据。
+任一侧不满足直接记 `error` 并打出两端原值——这样三种情况都会立刻暴露而不是静默通过：
+
+- 属性名拼错：两端都空；
+- 属性其实已经实现：Skyline 侧有值；
+- 属性写成开发者侧 camelCase：两端都空（`tests/registry.rs` 还要求全小写 kebab）。
+
+`styleAbsent` 只对 `differ` 用例有意义（`same` 用例要求两端一致，与「Skyline 取不到」矛盾），
+注册表测试会拦。
+- **前提：差异必须发生在解析阶段**。Skyline 把不支持的值整条丢弃或改写时（`position: sticky` →
+  `relative`、多层 `background-image` → `none`、属性选择器整条丢），computed 能看出；
+  但**解析成功、在布局或绘制阶段才降级**的属性，computed 会原样回显声明值，两端相同。
+  实测两例：`word-break: keep-all`（两端都报 `keep-all`，Skyline 按 `normal` 排版）、
+  `filter: grayscale(1) invert(1)`（两端都报完整串，Skyline 只应用第一个函数）。
+  这类规则不要声明属性，保留像素判定。
+
+`Same` 用来证明框架
   不会把「一致」误判成「不同」，至少为每条机制保留一份。
 
 规则级夹具（不是用例级）：

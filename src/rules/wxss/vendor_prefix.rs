@@ -94,6 +94,12 @@ impl Rule for VendorPrefix {
         VISUAL_CASES
     }
 
+    /// 前缀写法被丢弃后目标停在基础样式：`@-webkit-keyframes` 缺块时停在基础 `opacity`，
+    /// `-webkit-animation` 被丢时 `animation-name` 回落到 `none`，成对关键帧则两端一致。
+    fn visual_style_props(&self) -> crate::rules::VisualStyleProps {
+        &[("#target", &["opacity", "animation-name"])]
+    }
+
     fn check(&self, project: &Project) -> Vec<Diagnostic> {
         let mut out = Vec::new();
         for sheet in &project.styles {

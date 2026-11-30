@@ -57,6 +57,12 @@ impl Rule for HiddenBinding {
         VISUAL_CASES
     }
 
+    /// `hidden` 在 Skyline 侧是 Boolean 属性 + `__wx_builtin_component_hidden__` class，
+    /// 最终落到 `display: none`；WebView 按字符串真值把空串当可见。
+    fn visual_style_props(&self) -> crate::rules::VisualStyleProps {
+        &[("#target", &["display"])]
+    }
+
     fn check(&self, project: &Project) -> Vec<Diagnostic> {
         let mut out = Vec::new();
         for_each_element(project, self.target(), |site| {

@@ -101,6 +101,11 @@ impl Rule for ImplicitColor {
         VISUAL_CASES
     }
 
+    /// 主张的就是这几个属性：省略颜色时 WebView 的边框 / 阴影取元素 `color`，Skyline 用黑色。
+    fn visual_style_props(&self) -> crate::rules::VisualStyleProps {
+        &[("#target", &["border-top-color", "text-shadow"])]
+    }
+
     fn check(&self, project: &Project) -> Vec<Diagnostic> {
         let mut out = Vec::new();
         let mut reported: HashSet<(String, usize)> = HashSet::new();

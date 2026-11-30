@@ -61,6 +61,12 @@ impl Rule for UnsupportedProperty {
         VISUAL_CASES
     }
 
+    /// 三个用例各丢一个属性：Skyline 侧直接取不到 `text-transform` / `float` / `text-indent`，
+    /// WebView 侧有值（被丢弃的属性连 computed style 都不建）。
+    fn visual_style_absent_props(&self) -> crate::rules::VisualStyleProps {
+        &[("#target", &["text-transform", "float", "text-indent"])]
+    }
+
     fn check(&self, project: &Project) -> Vec<Diagnostic> {
         let table = table();
         let mut docs: HashMap<String, Option<Rc<WxmlDoc>>> = HashMap::new();

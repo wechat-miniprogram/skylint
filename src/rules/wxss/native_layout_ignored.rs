@@ -4,8 +4,10 @@
 //! widget 排布，`InflateNaked()` 连布局节点都不建，
 //! 所以 `width` / `height` / `margin` / `display` / `flex-*` / `position` / offsets /
 //! `align-content` / `order` 都不会进布局。
-//! list/grid 四件套还会在 style builder 的白名单里被挡掉，只剩背景色；sticky / nested-scroll 系列连
-//! computed style 都不建。
+//! list/grid 四件套还会在 style builder 的白名单里被挡掉，只剩背景色。
+//! sticky / nested-scroll 系列不建 style builder 条目，但 `fields({ computedStyle })` 仍会回值——
+//! 回的是 naked 子节点的布局结果，不是声明的值（实测 `sticky-section` 声明 `width: 300px`
+//! 回 `375px`、`display` 回 `flex`，WebView 是 `300px` / `block`）。
 //!
 //! `padding` / `border-width` / `gap` 不在这里报：它们的后果与改法都不同，
 //! 由 `native-padding` 单独负责。
@@ -119,6 +121,13 @@ impl Rule for NativeLayoutIgnored {
 
     fn visual_cases(&self) -> &'static [VisualCase] {
         VISUAL_CASES
+    }
+
+    /// 原生布局组件不建 CSS 盒，但**不是完全不报** computed style：报的是 naked 子节点的
+    /// 布局结果，而不是声明的值。实测 `#target` 声明 `width: 300px`，Skyline 回 `375px`
+    /// （等于父宽）、`display` 回 `flex`，WebView 才是 `300px` / `block`。
+    fn visual_style_props(&self) -> crate::rules::VisualStyleProps {
+        &[("#target", &["width", "display"])]
     }
 
     fn check(&self, project: &Project) -> Vec<Diagnostic> {

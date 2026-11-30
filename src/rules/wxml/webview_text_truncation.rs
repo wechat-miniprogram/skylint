@@ -58,6 +58,11 @@ impl Rule for TextTruncation {
         VISUAL_CASES
     }
 
+    /// 行数差异直接体现为 used height：Skyline 截两行 44px、WebView 铺五行 110px。
+    fn visual_style_props(&self) -> crate::rules::VisualStyleProps {
+        &[("#target", &["height"])]
+    }
+
     fn check(&self, project: &Project) -> Vec<Diagnostic> {
         let mut out = Vec::new();
         ancestry::with_views(project, |views| {

@@ -61,3 +61,65 @@ fn rules_doc_is_current() {
         path.display()
     );
 }
+
+/// 计算样式断言的自检：声明得对不对，能在 `cargo test` 里先拦住，不必等一轮视觉回归。
+///
+/// - `visual_style_props` 比的属性必须真在 Skyline 的计算样式集合里：声明一个 Skyline 根本
+///   不产出的属性，两端都会是 `undefined`，`same` 用例会假通过。
+/// - `visual_style_absent_props` 断言「Skyline 侧不该有这个属性」，只对 `differ` 用例有意义
+///   （`same` 用例要求两端一致，和「Skyline 取不到」自相矛盾）。
+/// - 两种声明都必须写成 kebab-case 的 CSS 属性名，别把开发者侧的 camelCase 写进来。
+#[test]
+fn visual_style_declarations_are_well_formed() {
+    let supported: HashSet<&str> = skylint::rules::SKYLINE_COMPUTED_PROPERTIES
+        .iter()
+        .copied()
+        .collect();
+    let (mut compared_count, mut absent_count) = (0, 0);
+
+    for (meta, cases, _, _, _, style) in Registry::builtin().visual_cases() {
+        for (decls, is_absent) in [(style.compared, false), (style.absent, true)] {
+            for (target, properties) in decls {
+                assert!(
+                    cases
+                        .iter()
+                        .any(|case| case.target == *target && !target.is_empty()),
+                    "{} 的计算样式断言指向的 target `{target}` 不是该规则任何用例的选择器（空串是整页模式，没有节点身份）",
+                    meta.id
+                );
+                let matched: Vec<_> = cases.iter().filter(|case| case.target == *target).collect();
+                if is_absent {
+                    assert!(
+                        matched
+                            .iter()
+                            .all(|case| case.expect == skylint::rules::VisualExpect::Differ),
+                        "{} 对 `{target}` 声明了 styleAbsent，但该 target 下有 same 用例：                         「Skyline 取不到值」和「两端一致」不能同时成立",
+                        meta.id
+                    );
+                }
+                for property in properties.iter() {
+                    assert!(
+                        !property.is_empty()
+                            && property
+                                .chars()
+                                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'),
+                        "{} 声明的 `{property}` 不是 kebab-case 的 CSS 属性名",
+                        meta.id
+                    );
+                    if is_absent {
+                        absent_count += 1;
+                    } else {
+                        compared_count += 1;
+                        assert!(
+                            supported.contains(property),
+                            "{} 声明了 `{property}`，它不在 Skyline 计算样式集合里；                             这类属性要用 `visual_style_absent_props`（见 src/rules/style_props.rs）",
+                            meta.id
+                        );
+                    }
+                }
+            }
+        }
+    }
+    assert!(compared_count > 0, "没有任何规则声明 visual_style_props");
+    let _ = absent_count;
+}

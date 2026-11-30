@@ -3,7 +3,7 @@
 > 本文件由 `Registry::rules_document()` 生成，不要手工编辑。
 > 改了规则的 id / 级别 / 说明后，跑 `cargo run --example rules_doc` 重写。
 
-共 66 条：error 19 条、warning 44 条、info 3 条。
+共 67 条：error 19 条、warning 45 条、info 3 条。
 
 方向列：`skyline` = WebView 迁 Skyline 的检查（默认）；`webview` = Skyline 代码在不支持 Skyline 的环境里退回 WebView 渲染时的降级；`both` = 两个方向都跑。
 
@@ -30,6 +30,7 @@
 | `skyline/flex-direction` | warning | skyline | display: flex 未声明 flex-direction，迁移后默认方向会从 row 变为 column |
 | `skyline/fixed-layer` | warning | skyline | `position: fixed` 在 Skyline 下被提到页面根，祖先的包含块不再约束它（WebView 下相对该祖先定位），两端位置不同 |
 | `skyline/fixed-offset-missing` | warning | skyline | `position: fixed` 元素没写某轴偏移：Skyline 下按页面根起点定位，WebView 下按它在原容器里的位置 |
+| `skyline/absolute-containing-block` | warning | skyline | `position: absolute` 的定位基准两端不同：Skyline 只认直接父节点，WebView 用最近的已定位祖先（没有则用初始包含块） |
 | `skyline/fixed-z-index-inversion` | warning | skyline | `position: fixed` 在 Skyline 下跳出祖先的层叠上下文，上下顺序可能与 WebView 相反 |
 | `skyline/text-only-property` | warning | skyline | text-overflow / text-decoration* 只在文本节点（`<text>` / `<span>` / `<navigator>`）上生效、且不继承到后代：写在 `<view>` 等容器上会静默失效 |
 | `skyline/selector-subset` | error | skyline | 选择器不在 Skyline 的选择器子集里：属性选择器被丢弃（整条失效或放宽命中），`*` 在编译期就被拒绝 |

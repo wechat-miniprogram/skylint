@@ -18,7 +18,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use skylint::Registry;
-use skylint::rules::{VisualAction, VisualComponent};
+use skylint::rules::{VisualAction, VisualComponent, VisualStyleProps};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut renderer: Option<String> = None;
@@ -62,7 +62,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // 组件目录是全局的 `components/<name>/`：同名组件必须内容一致，否则后写的会
     // 静默覆盖先写的，某个 case 的夹具就不是它声明的那个了。
     let mut components: BTreeMap<&'static str, &'static VisualComponent> = BTreeMap::new();
-    for (meta, visual_cases, rule_components, rule_files, rule_actions) in
+    for (meta, visual_cases, rule_components, rule_files, rule_actions, rule_style) in
         Registry::builtin().visual_cases()
     {
         if skips.iter().any(|skip| meta.id.contains(skip.as_str())) {
@@ -124,6 +124,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "target": case.target,
                 "mode": case.mode().as_str(),
             });
+            // 该用例声明了计算样式断言时，写进 cases.json，采集器据此改判定口径：
+            // `style` 比两端的值，`styleAbsent` 要求 Skyline 侧取不到值而 WebView 取得到。
+            let props_for = |decls: VisualStyleProps| {
+                decls
+                    .iter()
+                    .find(|(target, _)| *target == case.target)
+                    .map(|(_, props)| *props)
+                    .unwrap_or(&[])
+            };
+            let compared = props_for(rule_style.compared);
+            if !compared.is_empty() {
+                case_json["style"] = serde_json::json!(compared);
+            }
+            let absent = props_for(rule_style.absent);
+            if !absent.is_empty() {
+                case_json["styleAbsent"] = serde_json::json!(absent);
+            }
             let case_actions = rule_actions[index];
             if !case_actions.is_empty() {
                 case_json["actions"] =
