@@ -83,6 +83,54 @@ fn visual_style_absent_props(&self) -> VisualStyleProps {
 `Same` 用来证明框架
   不会把「一致」误判成「不同」，至少为每条机制保留一份。
 
+### 哪些属性可以比
+
+真实工程实测（美团工程 8 页 / 1554 个配对节点，同视口 375×667、两端都用 Electron 宿主）：
+两侧 computed 里同名的属性有 58 个，其中只有约三分之一能直接按值比较。声明前先按下表排除，
+否则用例会因为**引擎口径**而不是**代码差异**失败。
+
+**一、同值不同串（要做归一化，或干脆不比）**
+
+| 属性 | Skyline | WebView |
+|---|---|---|
+| 颜色 | `rgba(r, g, b, 255)`，alpha 0~255 | `rgb(r, g, b)` / `rgba(..., 0.5)`，0~1 |
+| `border-*-radius` | `0px 0px` / `50% 50%` | `0px` / `50%` |
+| `font-family` | 每个族带引号 | 只给必需的族加引号 |
+| `background-image` | 无图时 `url("")` | `none` |
+| `transform` | 保留 `translate(0px, 3px)` | 归一成 `matrix(1, 0, 0, 1, 0, 2.98828)` |
+| `box-shadow` | 颜色在参数前、无展开长度 | 颜色在前、补齐第四位长度 |
+| `z-index` | 大数走科学计数（`1e+09`） | `999999999` |
+
+采集器当前只归一化颜色 alpha 与 px 容差，上面其余各项按原值严格比对，因此这些属性不要声明成
+`visual_style_props`，除非同时补归一化。
+
+**二、默认值不同但语义等价（不能当差异）**
+
+`justify-content` `flex-start` vs `normal`、`align-content` `auto` vs `normal`（flex 容器上等价）、
+`min-width`/`min-height` `auto` vs `0px`、`max-width`/`max-height` `auto` vs `none`、
+`letter-spacing` `0px` vs `normal`、`z-index` `0` vs `auto`。
+`line-height` 在声明为无单位值时不只默认值不同：Skyline 回 `1.2`，WebView 回 used value
+`16.7695px`——任何按 px 解析 `line-height` 的断言在 Skyline 侧会拿到非 px 值。
+
+**三、读了也不可信**
+
+- **`width` / `height` 只在受控 fixture 上可信**。真实工程页面上，Skyline 对没被展开/没被布局的
+  子树一律报 `0px`（tabs 页 515 个配对节点只有 40 个 `width` 相同，162 个是 `0px` 对 `60px`），
+  未激活的 tab 面板是 `display: none`，面板内子节点全为 0。用例必须是元素模式、目标元素可见且已布局。
+- **内置组件的宿主与内部节点不要断言属性**。两套内置组件用不同写法达成同一视觉效果：`button`
+  在 Skyline 是 `display: flex; justify-content: center`、在 WebView 是块级 + `text-align: center`；
+  `text` 是 `block` 对 `inline`。这些差异已由 `inline-run`、`text-box-property`、
+  `image-block-layout` 覆盖，新规则不要重复报。
+- **`font-family` 不可比**：部分页面的 WebView 侧连页面根都回落成系统默认（`"PingFang SC"`），
+  Skyline 侧保留 `app.wxss` 的字体栈；而同一条 `page{}` 里的 `height: 100%` 在 WebView 侧是生效的，
+  机制未查实，不能作为可比属性。
+- **整宽容器的 `width` 会差一个滚动条**（Skyline 375、WebView 360），属宿主环境差异。
+
+实测过的「看起来可疑、其实一致」的两项，别再重复排查：`flex-shrink`（8 组用例两端逐项相等，
+包括 `flex: 1` / `flex: none` / `flex: 0 0 auto` 的 shorthand 解析）、`border: 0.5px solid`
+（两端都是 `0.5px` / `solid`，同样是两端同值）。
+
+
 规则级夹具（不是用例级）：
 
 ```rust
