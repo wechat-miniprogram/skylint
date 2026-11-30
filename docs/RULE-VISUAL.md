@@ -100,6 +100,7 @@ fn visual_style_absent_props(&self) -> VisualStyleProps {
 | `transform` | 保留 `translate(0px, 3px)` | 归一成 `matrix(1, 0, 0, 1, 0, 2.98828)` |
 | `box-shadow` | 颜色在参数前、无展开长度 | 颜色在前、补齐第四位长度 |
 | `z-index` | 大数走科学计数（`1e+09`） | `999999999` |
+| `vertical-align` | 保留关键字 `baseline` | 给 used value，如 `1.99219px` |
 
 采集器当前只归一化颜色 alpha 与 px 容差，上面其余各项按原值严格比对，因此这些属性不要声明成
 `visual_style_props`，除非同时补归一化。
@@ -114,9 +115,10 @@ fn visual_style_absent_props(&self) -> VisualStyleProps {
 
 **三、读了也不可信**
 
-- **`width` / `height` 只在受控 fixture 上可信**。真实工程页面上，Skyline 对没被展开/没被布局的
-  子树一律报 `0px`（tabs 页 515 个配对节点只有 40 个 `width` 相同，162 个是 `0px` 对 `60px`），
-  未激活的 tab 面板是 `display: none`，面板内子节点全为 0。用例必须是元素模式、目标元素可见且已布局。
+- **`width` / `height` 只在该节点真的被布局时可信**。Skyline 对没被展开/没被布局的子树一律报
+  `0px`：tabs 页 515 个配对节点只有 40 个 `width` 相同，162 个是 `0px` 对 `60px`（未激活的 tab
+  面板是 `display: none`，面板内子节点全为 0）。两端都渲染了的页面上则完全可比——collections 页
+  63 个配对节点的 `width` 差异全部落在 0.1px 内（rpx 舍入）。用例必须是元素模式、目标可见且已布局。
 - **内置组件的宿主与内部节点不要断言属性**。两套内置组件用不同写法达成同一视觉效果：`button`
   在 Skyline 是 `display: flex; justify-content: center`、在 WebView 是块级 + `text-align: center`；
   `text` 是 `block` 对 `inline`。这些差异已由 `inline-run`、`text-box-property`、
