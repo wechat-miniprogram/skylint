@@ -58,6 +58,11 @@ impl Rule for FlexDirection {
         VISUAL_CASES
     }
 
+    /// 主张的就是这个属性：同一份 `display: flex` 下两端默认方向不同（row / column）。
+    fn visual_style_props(&self) -> crate::rules::VisualStyleProps {
+        &[("#target", &["flex-direction"])]
+    }
+
     fn check(&self, project: &Project) -> Vec<Diagnostic> {
         // 元素级豁免要读 WXML，跨规则复用同一份缓存（按路径只解析一次）。
         let mut docs: HashMap<String, Option<Rc<WxmlDoc>>> = HashMap::new();

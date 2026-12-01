@@ -11,10 +11,13 @@
 pub mod config;
 pub mod general;
 pub mod js;
+pub mod style_props;
 #[cfg(test)]
 pub(crate) mod testutil;
 pub mod wxml;
 pub mod wxss;
+
+pub use style_props::SKYLINE_COMPUTED_PROPERTIES;
 
 use std::collections::HashSet;
 
@@ -276,6 +279,28 @@ pub trait Rule {
         &[]
     }
 
+    /// 计算样式比对：`(用例 target 选择器, 属性名)`。
+    ///
+    /// 元素模式下，采集器对这些属性在两端各取一次 computed style，用值差替代像素差
+    /// 作为判定依据；没有匹配的 target 就退回像素判定。
+    ///
+    /// 只用于**两端都实现了**的属性（[`SKYLINE_COMPUTED_PROPERTIES`] 里的那些）：
+    /// Skyline 解析成功后才会出现的差异才比得出来。
+    fn visual_style_props(&self) -> VisualStyleProps {
+        &[]
+    }
+
+    /// 「Skyline 侧不该有这个属性」的断言：`(用例 target 选择器, 属性名)`。
+    ///
+    /// 用于属性本身不被 Skyline 实现（`text-transform` / `float` / `outline-*`），或这台
+    /// 组件根本不建计算样式（list/grid/sticky 等原生布局组件）的场景。采集器要求
+    /// **Skyline 取不到值、WebView 取得到值**，两个条件都成立才算差异证据；任一侧不满足
+    /// 直接记 `error`——这样拼错的属性名、或「其实已经实现了」的属性都会立刻暴露，
+    /// 不会静默通过。
+    fn visual_style_absent_props(&self) -> VisualStyleProps {
+        &[]
+    }
+
     /// 构建产物/日志/运行期取值的证据用例；空表示还没补。
     ///
     /// 生成器 `examples/rule_evidence_cases.rs` 与 `tools/evidence/run.sh` 消费它。
@@ -326,7 +351,23 @@ pub type VisualEntry = (
     &'static [VisualComponent],
     &'static [VisualFile],
     Vec<&'static [VisualAction]>,
+    VisualStyleDecls,
 );
+
+/// 一条规则声明给采集器的计算样式断言。
+#[derive(Debug, Clone, Copy, Default)]
+pub struct VisualStyleDecls {
+    /// 两端都该有这个属性，比「值」。
+    pub compared: VisualStyleProps,
+    /// Skyline 侧不该有这个属性（不支持，或这台组件不建计算样式），比「有没有」。
+    pub absent: VisualStyleProps,
+}
+
+/// 计算样式比对声明：`(用例 target 选择器, 要比对的属性名)`。
+///
+/// 采集器对命中的元素在两端各取一次 `fields({ computedStyle })`；声明了就不再靠像素
+/// 判断这条用例，而是直接比属性值。
+pub type VisualStyleProps = &'static [(&'static str, &'static [&'static str])];
 
 /// 证据用例生成器用的规则条目：元数据与用例列表。
 pub type EvidenceEntry = (RuleMeta, &'static [EvidenceCase]);
@@ -390,6 +431,7 @@ impl Registry {
             Box::new(wxss::FlexDirection),
             Box::new(wxss::FixedLayer),
             Box::new(wxss::FixedOffsetMissing),
+            Box::new(wxss::AbsoluteContainingBlock),
             Box::new(wxss::FixedZIndexInversion),
             Box::new(wxss::TextOnlyProperty),
             Box::new(wxss::SelectorSubset),
@@ -484,9 +526,13 @@ impl Registry {
                     (0..cases.len())
                         .map(|index| rule.visual_case_actions(index))
                         .collect(),
+                    VisualStyleDecls {
+                        compared: rule.visual_style_props(),
+                        absent: rule.visual_style_absent_props(),
+                    },
                 )
             })
-            .filter(|(_, cases, _, _, _)| !cases.is_empty())
+            .filter(|(_, cases, _, _, _, _)| !cases.is_empty())
             .collect()
     }
 

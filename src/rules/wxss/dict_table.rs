@@ -19,7 +19,7 @@ const UNSUPPORTED_PROPERTIES: &[(&str, &str)] = &[
     ("writing-mode", "无替代"),                          // 属性支持表
     ("text-indent", "使用 padding-left 模拟"),           // 属性支持表
     ("overflow-wrap", "使用 word-break"),                // 属性支持表
-    ("word-wrap", "使用 word-break"), // `overflow-wrap` 的旧名，引擎属性表里同样没有（css_property_names.h 无该 id）
+    ("word-wrap", "使用 word-break"), // `overflow-wrap` 的旧名，引擎属性表里同样没有
     // 属性表（fp 的 `property_list!`）里没有任何 `border-image-*`，声明整条丢弃；
     // 官方天空属性支持表也未列该项。丢弃后 `border-color` 回落 `currentColor`，
     // 常见后果是彩色下划线变成当前文字色（往往接近黑色）。
@@ -32,7 +32,7 @@ const UNSUPPORTED_PROPERTIES: &[(&str, &str)] = &[
     (
         "clip-path",
         "裁切动画改用外层 `overflow: hidden` + 内层 `transform` 位移",
-    ), // css_property_names.h 无该 id，声明整条丢弃
+    ), // 引擎属性表里没有该 id，声明整条丢弃
     ("text-decoration-thickness", "无替代"), // 属性支持表
     ("background-attachment", "无替代"),     // 属性支持表
     ("background-clip", "无替代"),           // 属性支持表
@@ -44,7 +44,7 @@ const UNSUPPORTED_PROPERTIES: &[(&str, &str)] = &[
     ("list-style-type", "无替代"),           // 属性支持表（一格多属性拆分）
     ("list-style-image", "无替代"),          // 属性支持表（一格多属性拆分）
     ("list-style-position", "无替代"),       // 属性支持表（一格多属性拆分）
-    ("text-transform", "改用 WXML 里预先转换好的文本"), // css_property_names.h 无该属性 id，声明整条丢弃
+    ("text-transform", "改用 WXML 里预先转换好的文本"), // 引擎属性表里没有该属性 id，声明整条丢弃
     (
         "user-select",
         "改用 `<text user-select=\"{{false}}\">` 属性",
@@ -129,7 +129,7 @@ const OVERFLOW_AXIS_PROPERTIES: &[&str] = &["overflow-x", "overflow-y"];
 const UNSUPPORTED_VALUES: &[(&[&str], &str, &str)] = &[
     (&["display"], "grid", "改用 flex 布局替代 grid"), // 属性表「display」、属性规范示例
     (&["display"], "flow-root", "改用 flex 或 block"), // 属性表「display」
-    (&["display"], "inline-grid", "改用 inline-flex"), // display.cc 无 InlineGrid case（property.rs:213 可解析）
+    (&["display"], "inline-grid", "改用 inline-flex"), // 引擎能解析该值但没有对应布局分支
     (
         &["display"],
         "contents",

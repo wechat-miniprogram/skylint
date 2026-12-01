@@ -60,6 +60,11 @@ impl Rule for TextDecorationLine {
         VISUAL_CASES
     }
 
+    /// 主张的就是这个属性：多线型让 line 在 Skyline 回落到 none，与 WebView 的两条线不同。
+    fn visual_style_props(&self) -> crate::rules::VisualStyleProps {
+        &[("#target", &["text-decoration-line"])]
+    }
+
     fn check(&self, project: &Project) -> Vec<Diagnostic> {
         visit_declarations(project, |sheet, _rule, decl, out| {
             let doc = &sheet.doc;

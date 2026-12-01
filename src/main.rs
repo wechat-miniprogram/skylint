@@ -66,6 +66,9 @@ enum Command {
     Migration(MigrationCommand),
     /// 依赖图：页面与组件之间通过 usingComponents 形成的引用关系
     Graph(GraphArgs),
+    /// 跨渲染器的计算样式对比：只读快照，不碰工程、不联网（Agent / CI 调用）
+    #[command(name = "computed-style", subcommand)]
+    ComputedStyle(ComputedStyleCommand),
 }
 
 /// `skylint graph`：只读 `usingComponents`，不跑规则。
@@ -80,6 +83,77 @@ struct GraphArgs {
     /// 反着看：每个组件被哪些页面 / 组件引用
     #[arg(long)]
     reverse: bool,
+}
+
+/// 跨渲染器计算样式对比：采集与比较分开，`compare` 只读快照。
+#[derive(Debug, Subcommand)]
+enum ComputedStyleCommand {
+    /// 对比两份快照（目录或单个文件），按 page 字段配对
+    Compare(ComputedStyleCompareArgs),
+    /// 能力自检：这个版本的工具还支持哪些方法
+    Probe(ProbeArgs),
+    /// 采集：切页、抓计算样式、写快照
+    Capture(CaptureArgs),
+}
+
+/// 端点由调用方提供，skylint 不启动工具、不管端口分配与登录态。
+#[derive(Debug, Args)]
+struct EndpointArgs {
+    /// 开发者工具的自动化端点
+    #[arg(long, value_name = "URL", default_value = "ws://127.0.0.1:9520")]
+    endpoint: String,
+    /// 单次请求的超时
+    #[arg(long, value_name = "MS", default_value_t = 30000)]
+    timeout_ms: u64,
+}
+
+#[derive(Debug, Args)]
+struct ProbeArgs {
+    #[command(flatten)]
+    endpoint: EndpointArgs,
+    /// 输出 JSON（机器可读）
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Debug, Args)]
+struct CaptureArgs {
+    #[command(flatten)]
+    endpoint: EndpointArgs,
+    /// 快照输出目录
+    #[arg(long, value_name = "DIR")]
+    out: PathBuf,
+    /// 这一侧用的渲染器
+    #[arg(long, value_enum)]
+    renderer: RendererArg,
+    /// 要采集的页面路由（可重复），例如 /pages/index/index
+    #[arg(long = "page", value_name = "ROUTE", required = true)]
+    pages: Vec<String>,
+    /// 计算样式的属性名，逗号分隔（默认内置一套）
+    #[arg(long, value_name = "A,B")]
+    props: Option<String>,
+    /// 切页后的等待时间
+    #[arg(long, value_name = "MS", default_value_t = 2500)]
+    wait_ms: u64,
+    /// 视口，写成 375x667@2；不写则不记录
+    #[arg(long, value_name = "WxH@DPR")]
+    viewport: Option<String>,
+}
+
+#[derive(Debug, Args)]
+struct ComputedStyleCompareArgs {
+    /// Skyline 侧的快照目录或文件
+    #[arg(value_name = "SKYLINE")]
+    skyline: PathBuf,
+    /// WebView 侧的快照目录或文件
+    #[arg(value_name = "WEBVIEW")]
+    webview: PathBuf,
+    /// 每页最多列多少条有差异的属性
+    #[arg(long, value_name = "N", default_value_t = 12)]
+    top: usize,
+    /// 输出 JSON（机器可读）
+    #[arg(long)]
+    json: bool,
 }
 
 #[derive(Debug, Subcommand)]
@@ -463,8 +537,184 @@ fn main() -> ExitCode {
     match cli.command.take() {
         Some(Command::Migration(command)) => run_migration(command),
         Some(Command::Graph(args)) => run_graph(args),
+        Some(Command::ComputedStyle(command)) => run_computed_style(command),
         None => run_check(cli),
     }
+}
+
+fn run_computed_style(command: ComputedStyleCommand) -> ExitCode {
+    match command {
+        ComputedStyleCommand::Compare(args) => run_computed_style_compare(args),
+        ComputedStyleCommand::Probe(args) => run_computed_style_probe(args),
+        ComputedStyleCommand::Capture(args) => run_computed_style_capture(args),
+    }
+}
+
+fn connect(endpoint: &EndpointArgs) -> Result<skylint::computed_style::rpc::Client, ExitCode> {
+    let timeout = std::time::Duration::from_millis(endpoint.timeout_ms);
+    skylint::computed_style::rpc::Client::connect(&endpoint.endpoint, timeout).map_err(|err| {
+        eprintln!("skylint: 连不上自动化端点：{err:#}");
+        ExitCode::from(2)
+    })
+}
+
+fn run_computed_style_probe(args: ProbeArgs) -> ExitCode {
+    let mut client = match connect(&args.endpoint) {
+        Ok(client) => client,
+        Err(code) => return code,
+    };
+    let capabilities = match skylint::computed_style::devtools::probe(&mut client) {
+        Ok(capabilities) => capabilities,
+        Err(err) => {
+            eprintln!("skylint: 自检失败：{err:#}");
+            return ExitCode::from(2);
+        }
+    };
+    if args.json {
+        let rows: Vec<_> = capabilities
+            .iter()
+            .map(|capability| {
+                let (status, detail) = match &capability.status {
+                    skylint::computed_style::devtools::Status::Ok => ("ok", None),
+                    skylint::computed_style::devtools::Status::Unimplemented => {
+                        ("unimplemented", None)
+                    }
+                    skylint::computed_style::devtools::Status::Failed(detail) => {
+                        ("failed", Some(detail.as_str()))
+                    }
+                };
+                serde_json::json!({ "method": capability.method, "status": status, "detail": detail })
+            })
+            .collect();
+        println!("{}", serde_json::json!({ "methods": rows }));
+    } else {
+        for capability in &capabilities {
+            let status = match &capability.status {
+                skylint::computed_style::devtools::Status::Ok => "ok".to_owned(),
+                skylint::computed_style::devtools::Status::Unimplemented => {
+                    "unimplemented".to_owned()
+                }
+                skylint::computed_style::devtools::Status::Failed(detail) => {
+                    format!("failed: {detail}")
+                }
+            };
+            println!("{:<32} {status}", capability.method);
+        }
+    }
+    client.close();
+    ExitCode::SUCCESS
+}
+
+fn run_computed_style_capture(args: CaptureArgs) -> ExitCode {
+    let viewport = match args.viewport.as_deref().map(parse_viewport) {
+        Some(Ok(viewport)) => Some(viewport),
+        Some(Err(err)) => {
+            eprintln!("skylint: --viewport 写成 375x667@2 这种形式：{err}");
+            return ExitCode::from(2);
+        }
+        None => None,
+    };
+    let props = match &args.props {
+        Some(list) => list
+            .split(',')
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned)
+            .collect(),
+        None => skylint::computed_style::devtools::default_props(),
+    };
+
+    let mut client = match connect(&args.endpoint) {
+        Ok(client) => client,
+        Err(code) => return code,
+    };
+    let options = skylint::computed_style::devtools::Options {
+        renderer: match args.renderer {
+            RendererArg::Skyline => skylint::computed_style::Renderer::Skyline,
+            RendererArg::Webview => skylint::computed_style::Renderer::Webview,
+        },
+        out: args.out,
+        routes: args.pages,
+        props,
+        wait: std::time::Duration::from_millis(args.wait_ms),
+        viewport,
+    };
+    match skylint::computed_style::devtools::capture(&mut client, &options) {
+        Ok(files) => {
+            eprintln!("共写出 {} 份快照", files.len());
+            client.close();
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            eprintln!("skylint: 采集失败：{err:#}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn parse_viewport(text: &str) -> Result<skylint::computed_style::snapshot::Viewport, String> {
+    let (size, dpr) = text.split_once('@').ok_or_else(|| "缺少 @dpr".to_owned())?;
+    let (width, height) = size.split_once('x').ok_or_else(|| "缺少 x".to_owned())?;
+    let width = width
+        .trim()
+        .parse::<f64>()
+        .map_err(|_| "宽度不是数字".to_owned())?;
+    let height = height
+        .trim()
+        .parse::<f64>()
+        .map_err(|_| "高度不是数字".to_owned())?;
+    let dpr = dpr
+        .trim()
+        .parse::<f64>()
+        .map_err(|_| "dpr 不是数字".to_owned())?;
+    Ok(skylint::computed_style::snapshot::Viewport { width, height, dpr })
+}
+
+/// 差异是常态（两端实现本来就不同），所以 `compare` 不拿差异量做退出码；
+/// 门禁留给后续的 `verify`（比基线，而不是要求归零）。
+fn run_computed_style_compare(args: ComputedStyleCompareArgs) -> ExitCode {
+    let load = |path: &Path, label: &str| {
+        skylint::computed_style::Snapshot::load_dir(path).map_err(|err| {
+            eprintln!("skylint: {label} 侧快照读不出来：{err:#}");
+            ExitCode::from(2)
+        })
+    };
+    let skyline = match load(&args.skyline, "skyline") {
+        Ok(snapshots) => snapshots,
+        Err(code) => return code,
+    };
+    let webview = match load(&args.webview, "webview") {
+        Ok(snapshots) => snapshots,
+        Err(code) => return code,
+    };
+
+    let comparison = match skylint::computed_style::compare::run(&skyline, &webview) {
+        Ok(comparison) => comparison,
+        Err(err) => {
+            eprintln!("skylint: 两份快照没法比：{err:#}");
+            return ExitCode::from(2);
+        }
+    };
+    if args.json {
+        match serde_json::to_string_pretty(&comparison) {
+            Ok(text) => println!("{text}"),
+            Err(err) => {
+                eprintln!("skylint: 序列化结果失败：{err}");
+                return ExitCode::from(2);
+            }
+        }
+    } else {
+        print!(
+            "{}",
+            skylint::computed_style::report::text(&comparison, args.top)
+        );
+    }
+    // 「什么都没比」不能当成功：CI 会把空报告读成两端一致。
+    if comparison.comparable() == 0 {
+        eprintln!("skylint: 没有可比节点，这次比较不产生结论");
+        return ExitCode::from(2);
+    }
+    ExitCode::SUCCESS
 }
 
 fn run_graph(args: GraphArgs) -> ExitCode {

@@ -88,6 +88,33 @@ JSON 里 `deps` 是**声明**（`usingComponents` + `componentGenerics` 默认�
 
 从代码中导出的全部规则见 [docs/RULES.md](docs/RULES.md)。
 
+### 跨渲染器计算样式对比
+
+同一个页面用 Skyline 和 WebView 各渲染一次，逐节点比计算样式。没有「应该是什么」的预期，
+产出的是差异报告加对账；采集与比较是分开的，**比较只读快照，不碰工程也不联网**：
+
+```bash
+# 采集：端点由调用方提供（cli auto --project <dir> --auto-port <port>）
+skylint computed-style capture --endpoint ws://127.0.0.1:9520 \
+  --out ./snap/skyline --renderer skyline --page /pages/index/index
+
+# 能力自检：这个版本的工具还支持哪些方法
+skylint computed-style probe --endpoint ws://127.0.0.1:9520
+
+# 比较：只读快照，按 page 配对
+skylint computed-style compare ./snap/skyline ./snap/webview
+skylint computed-style compare ./snap/skyline ./snap/webview --json   # 机器可读
+```
+
+`--renderer` 会与运行时实际渲染器核对（页面实例的 `renderer`），对不上直接失败，
+避免把 skyline 的快照贴成 webview。差异是常态（两端实现本来就不同），有差异仍然退出 0；
+「一个可比节点都没有」（参数传反、快照撞车、位置编码对不上）退出 2，避免空报告被读成
+两端一致。拿差异做门禁要等 `verify`。
+
+上手步骤（准备两份工程、起端点、采集、读报告、进 CI）见
+[docs/COMPUTED-STYLE-USAGE.md](docs/COMPUTED-STYLE-USAGE.md)；快照格式、三道可比性
+门槛与属性口径见 [docs/COMPUTED-STYLE.md](docs/COMPUTED-STYLE.md)。
+
 ### 抑制单行
 
 注释紧贴在被抑制行的上一行：

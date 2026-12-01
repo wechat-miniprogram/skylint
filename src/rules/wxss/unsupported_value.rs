@@ -156,6 +156,11 @@ impl Rule for UnsupportedValue {
         VISUAL_CASES
     }
 
+    /// 两个用例共用 target：`display: grid` 回落 flex、`position: sticky` 回落 relative，兜底值就是这条规则的主张。
+    fn visual_style_props(&self) -> crate::rules::VisualStyleProps {
+        &[("#target", &["display", "position"])]
+    }
+
     fn check(&self, project: &Project) -> Vec<Diagnostic> {
         let table = table();
         let mut docs: HashMap<String, Option<Rc<WxmlDoc>>> = HashMap::new();

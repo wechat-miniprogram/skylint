@@ -33,8 +33,112 @@ impl Rule for X {
   在两侧 bbox 的**交集**里算像素差（`rectPixelDiffPctOwn`）。
 - `target` 为空串：整页模式，按整页像素差判定。组件内部节点从页面层查不到（选择器不跨组件边界），
   需要观察组件内部时用这个模式，并在 `note` 里写明证据强度弱于元素模式。
-- `expect`：`Differ`（两端必须不同）或 `Same`（阴性对照，两端必须一致）。`Same` 用来证明框架
+- `expect`：`Differ`（两端必须不同）或 `Same`（阴性对照，两端必须一致）。
+### 计算样式比对（元素模式）
+
+像素能证明「两端不一样」，但证明不了「差在哪个属性」。规则想直接主张属性值差时，实现
+`visual_style_props`：
+
+```rust
+fn visual_style_props(&self) -> VisualStyleProps {
+    &[("#target", &["box-sizing", "width", "height"])]
+}
+```
+
+- 键是用例的 `target` 选择器，值是要在两端取 computed style 的属性名，写 CSS 的 kebab-case
+  （`box-sizing`、`padding-left`；与 `SKYLINE_COMPUTED_PROPERTIES` 一致，注册表测试会挡 camelCase）。
+- 采集器对这些用例在两端各调一次 `fields({ computedStyle })`，**按属性值判定**
+  (`differ` = 至少一个不同，`same` = 全部相同)，像素结论降级为旁证（`pixelVerdict`）。
+- 值比较带归一化：颜色按 rgba（alpha 归一到 0~1）、px 长度容差 0.5px（rpx 换算的亚像素差），
+  其余按原值严格比对；报告里逐属性列出两端原值。
+- 只对元素模式生效。整页模式没有节点身份，不做属性比对。
+
+### 「Skyline 侧不该有这个属性」
+
+属性本身不被 Skyline 实现（`text-transform` / `float` / `text-indent` / `outline-*` …）时，
+没法比「值」，改成断言「有没有」：
+
+```rust
+fn visual_style_absent_props(&self) -> VisualStyleProps {
+    &[("#target", &["text-transform", "float", "text-indent"])]
+}
+```
+
+采集器要求 **Skyline 侧取不到值（空串）、WebView 侧有值**，两个条件都成立才算差异证据。
+任一侧不满足直接记 `error` 并打出两端原值——这样三种情况都会立刻暴露而不是静默通过：
+
+- 属性名拼错：两端都空；
+- 属性其实已经实现：Skyline 侧有值；
+- 属性写成开发者侧 camelCase：两端都空（`tests/registry.rs` 还要求全小写 kebab）。
+
+`styleAbsent` 只对 `differ` 用例有意义（`same` 用例要求两端一致，与「Skyline 取不到」矛盾），
+注册表测试会拦。
+- **前提：差异必须发生在解析阶段**。Skyline 把不支持的值整条丢弃或改写时（`position: sticky` →
+  `relative`、多层 `background-image` → `none`、属性选择器整条丢），computed 能看出；
+  但**解析成功、在布局或绘制阶段才降级**的属性，computed 会原样回显声明值，两端相同。
+  实测两例：`word-break: keep-all`（两端都报 `keep-all`，Skyline 按 `normal` 排版）、
+  `filter: grayscale(1) invert(1)`（两端都报完整串，Skyline 只应用第一个函数）。
+  这类规则不要声明属性，保留像素判定。
+
+`Same` 用来证明框架
   不会把「一致」误判成「不同」，至少为每条机制保留一份。
+
+### 哪些属性可以比
+
+真实工程实测（美团工程 8 页 / 1554 个配对节点，同视口 375×667、两端都用 Electron 宿主）：
+两侧 computed 里同名的属性有 58 个，其中只有约三分之一能直接按值比较。声明前先按下表排除，
+否则用例会因为**引擎口径**而不是**代码差异**失败。
+
+**一、同值不同串（要做归一化，或干脆不比）**
+
+| 属性 | Skyline | WebView |
+|---|---|---|
+| 颜色 | `rgba(r, g, b, 255)`，alpha 0~255 | `rgb(r, g, b)` / `rgba(..., 0.5)`，0~1 |
+| `border-*-radius` | `0px 0px` / `50% 50%` | `0px` / `50%` |
+| `font-family` | 每个族带引号 | 只给必需的族加引号 |
+| `background-image` | 无图时 `url("")` | `none` |
+| `transform` | 保留 `translate(0px, 3px)` | 归一成 `matrix(1, 0, 0, 1, 0, 2.98828)` |
+| `box-shadow` | 颜色在参数前、无展开长度 | 颜色在前、补齐第四位长度 |
+| `z-index` | 大数走科学计数（`1e+09`） | `999999999` |
+| `vertical-align` | 保留关键字 `baseline` | 给 used value，如 `1.99219px` |
+
+采集器当前只归一化颜色 alpha 与 px 容差，上面其余各项按原值严格比对，因此这些属性不要声明成
+`visual_style_props`，除非同时补归一化。
+
+**二、默认值不同但语义等价（不能当差异）**
+
+`justify-content` `flex-start` vs `normal`、`align-content` `auto` vs `normal`（flex 容器上等价）、
+`min-width`/`min-height` `auto` vs `0px`、`max-width`/`max-height` `auto` vs `none`、
+`letter-spacing` `0px` vs `normal`、`z-index` `0` vs `auto`。
+`line-height` 在声明为无单位值时不只默认值不同：Skyline 回 `1.2`，WebView 回 used value
+`16.7695px`——任何按 px 解析 `line-height` 的断言在 Skyline 侧会拿到非 px 值。
+
+**三、读了也不可信**
+
+- **`width` / `height` 只在块级/弹性盒上可比**。差异不是布局，是口径：Skyline 对 `display: inline`
+  和 `display: none` 的元素报 `0px`，WebView 报 `auto`（或保留上一次布局值）——同一个工程实测
+  35 个 inline 节点、7 个 none 节点全是这个模式。block / flex 盒子上两端完全可比（collections 页
+  63 个配对节点的 `width` 差异全部落在 0.1px 内）。用例的目标元素要么是块级盒，要么先确认
+  `display` 不是 inline / none。
+- **两端必须是同一个页面状态**。真实页面的激活项、懒加载完成度每轮都可能不同（tabs 页两轮
+  抓到的激活 tab 不是同一个），而配对是按「祖先链 + 同级序号」做的，状态一变就会把两个不同元素
+  配在一起。本清单里 `flex-shrink`、`font-weight`、`border: 0.5px`、`display: none` 的假发现全部
+  来自这一类错位。采集后先比节点总数，再用「标签 + 完整 class 串 + bbox 相近」过滤，最后仍要
+  抽几个人工核对。
+- **内置组件的宿主与内部节点不要断言属性**。两套内置组件用不同写法达成同一视觉效果：`button`
+  在 Skyline 是 `display: flex; justify-content: center`、在 WebView 是块级 + `text-align: center`；
+  `text` 是 `block` 对 `inline`。这些差异已由 `inline-run`、`text-box-property`、
+  `image-block-layout` 覆盖，新规则不要重复报。
+- **`font-family` 不可比**：部分页面的 WebView 侧连页面根都回落成系统默认（`"PingFang SC"`），
+  Skyline 侧保留 `app.wxss` 的字体栈；而同一条 `page{}` 里的 `height: 100%` 在 WebView 侧是生效的，
+  机制未查实，不能作为可比属性。
+- **整宽容器的 `width` 会差一个滚动条**（Skyline 375、WebView 360），属宿主环境差异。
+
+实测过的「看起来可疑、其实一致」的三项，别再重复排查：`flex-shrink`（8 组用例两端逐项相等，
+包括 `flex: 1` / `flex: none` / `flex: 0 0 auto` 的 shorthand 解析）、`border: 0.5px solid`
+（两端都是 `0.5px` / `solid`）、`font-weight`（数值四舍五入到百位、
+序列化 W100~W900，数值字重完全支持）。三者在工程页面上出现差异都是状态错位。
+
 
 规则级夹具（不是用例级）：
 

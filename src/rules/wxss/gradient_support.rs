@@ -201,6 +201,11 @@ impl Rule for GradientSupport {
         VISUAL_CASES
     }
 
+    /// 主张的就是这个属性：不受支持的渐变写法让 Skyline 丢掉整条 background-image（或 em 停止位），两端串不同。
+    fn visual_style_props(&self) -> crate::rules::VisualStyleProps {
+        &[("#target", &["background-image"])]
+    }
+
     fn check(&self, project: &Project) -> Vec<Diagnostic> {
         visit_declarations(project, |sheet, rule, decl, out| {
             let doc = &sheet.doc;

@@ -46,6 +46,11 @@ impl Rule for TextHardBreakEllipsis {
         VISUAL_CASES
     }
 
+    /// 行数差异最终就落在盒子的 used height 上（Skyline 截到两行 64px、WebView 三行 86px）。
+    fn visual_style_props(&self) -> crate::rules::VisualStyleProps {
+        &[("#target", &["height", "width"])]
+    }
+
     fn check(&self, project: &Project) -> Vec<Diagnostic> {
         let mut out = Vec::new();
         for_each_element(project, self.target(), |site| {

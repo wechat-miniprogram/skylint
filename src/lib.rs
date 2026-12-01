@@ -14,6 +14,7 @@
 //! [`Diagnostic`]。需要单个元素的计算值时走 [`rules::wxml`] 里的取值函数，不必自己
 //! 重算级联。
 
+pub mod computed_style;
 pub mod config;
 pub mod diag;
 pub mod graph;

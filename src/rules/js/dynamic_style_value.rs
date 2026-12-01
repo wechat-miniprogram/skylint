@@ -134,6 +134,11 @@ impl Rule for DynamicStyleValue {
         VISUAL_CASES
     }
 
+    /// 主张的就是这个属性：内联的 `-webkit-linear-gradient` 在 Skyline 丢掉整条 background-image。
+    fn visual_style_props(&self) -> crate::rules::VisualStyleProps {
+        &[("#target", &["background-image"])]
+    }
+
     fn check(&self, project: &Project) -> Vec<Diagnostic> {
         let mut out = Vec::new();
         for file in &project.scripts {

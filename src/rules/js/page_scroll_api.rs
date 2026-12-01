@@ -2,14 +2,12 @@
 //!
 //! **第一层：页面根默认不是滚动容器，页面级订阅也只存在于 WebView 渲染层。**
 //!
-//! - 引擎默认不给页面根建滚动容器：`shadow/context.cc` 的 `enablePageScroll` 才把
-//!   根包进 `ScrollViewShadowNode`（`shadow_tree.cc:202-213`），默认分支是直接
-//!   `root_container_->AppendChildImpl(root_)`。整页能不能滚由 `scroll-view` 决定。
-//!   这个开关是引擎内部的 feature flag，工程配置里没有对应键（`rendererOptions.skyline`
-//!   的已知键表里没有它），所以本工具按默认（关闭）判定。
-//! - `onPageScroll` / `onReachBottom` 的唯一生产者在 WebView 渲染层：`WAWebview.js`
-//!   里 `(enablePageScroll || enablePullUpRefresh)` 时才挂 `window.onscroll` 并
-//!   `publishPageEvent`。Skyline 渲染层 `WARenderContext.js` 没有任何对应实现。
+//! - 引擎默认不给页面根建滚动容器：只有引擎内部的页面滚动开关打开时才把页面根包进
+//!   滚动容器，默认是直接挂根节点。整页能不能滚由 `scroll-view` 决定。这个开关是引擎
+//!   内部的 feature flag，工程配置里没有对应键（`rendererOptions.skyline` 的已知键表
+//!   里没有它），所以本工具按默认（关闭）判定。
+//! - `onPageScroll` / `onReachBottom` 的唯一生产者在 WebView 渲染层：页面滚动开关打开时
+//!   才挂页面滚动监听并派发事件。Skyline 渲染层没有任何对应实现。
 //! - 因此页面 json 的 `enablePullDownRefresh` / `onReachBottomDistance` 也没有消费者：
 //!   下拉与触底都发生在被 `scroll-view` 接管的内容区里。
 //! - `wx.pageScrollTo` 作用于同一个页面根：没有滚动容器就没有消费者。

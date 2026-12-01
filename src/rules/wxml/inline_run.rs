@@ -113,6 +113,11 @@ impl Rule for InlineRun {
         VISUAL_CASES
     }
 
+    /// 并列的两个 `<text>` 在 Skyline 各自占一行、WebView 同排一行，行数差就落在 `#target` 的 used height 上。
+    fn visual_style_props(&self) -> crate::rules::VisualStyleProps {
+        &[("#target", &["height"])]
+    }
+
     fn check(&self, project: &Project) -> Vec<Diagnostic> {
         let mut out = Vec::new();
         for_each_element(project, self.target(), |site| {

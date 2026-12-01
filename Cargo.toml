@@ -17,6 +17,9 @@ anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 clap = { version = "4", features = ["derive", "wrap_help"] }
+# 跨渲染器计算样式的采集需要说开发者工具的自动化协议（JSON-RPC over WebSocket）。
+# 只连 ws://127.0.0.1，不需要 TLS；`handshake` 是 tungstenite 的握手特性。
+tungstenite = "0.29"
 # 终端渲染：源码片段 + caret。fancy-no-backtrace 不带 backtrace，够用。
 miette = { version = "7.6", default-features = false, features = ["fancy-no-backtrace"] }
 

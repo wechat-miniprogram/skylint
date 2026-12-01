@@ -1,19 +1,11 @@
 //! `webview/tabbar-renderer`：自定义 tabBar 声明 `renderer: "skyline"` 后，退回 WebView 会抛异常。
 //!
-//! tabBar 的渲染器与页面分开配置：`WXConfig.tabBar.renderer || res.renderer`
-//! （SDK 路由实现）。页面回退时
-//! `res.renderer` 已经变成 `"webview"`，所以没写 `tabBar.renderer` 的工程天然安全；
-//! 但一旦在 `app.json` 里把 tabBar 自己钉成 `"skyline"`，WebView 适配器这条分支会
-//! **直接抛异常**而不是降级：
+//! tabBar 的渲染器与页面分开配置：`tabBar.renderer` 优先，没写才跟页面的 renderer 走。
+//! 页面回退时页面的 renderer 已经变成 `"webview"`，所以没写 `tabBar.renderer` 的工程
+//! 天然安全；但一旦在 `app.json` 里把 tabBar 自己钉成 `"skyline"`，WebView 适配器会
+//! **直接抛异常**（`Invalid tab-bar renderer`）而不是降级。
 //!
-//! ```js
-//! static getInstance(renderer: TabBarRenderer) {
-//!   if (renderer !== 'webview') throw new Error(`Invalid tab-bar renderer: ${renderer}`)
-//! ```
-//! （glass-easel 适配层）
-//!
-//! 只有自定义 tabBar（`tabBar.custom: true`）才会走 `createTabBar`
-//! （`onAppRoute.js:669-671` 的 `isTab && isCustomTabBar`），内置 tabBar 不受影响。
+//! 只有自定义 tabBar（`tabBar.custom: true`）才会走这条分支，内置 tabBar 不受影响。
 //!
 //! 不可自动证：模拟器里只要 app.json 带自定义 tabBar，automator 的
 //! `App.callFunction`（`EvidenceExpect::Runtime` / `Console` 取证都依赖它）就不再返回；

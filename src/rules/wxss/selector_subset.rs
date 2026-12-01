@@ -82,6 +82,11 @@ impl Rule for SelectorSubset {
         VISUAL_CASES
     }
 
+    /// 三个用例共用 target：属性条件被丢弃后，两端在 padding、背景色与文字色上分道扬镳。
+    fn visual_style_props(&self) -> crate::rules::VisualStyleProps {
+        &[("#target", &["padding-top", "background-color", "color"])]
+    }
+
     fn check(&self, project: &Project) -> Vec<Diagnostic> {
         let mut docs: HashMap<&str, Option<Rc<WxmlDoc>>> = HashMap::new();
         visit_matching_rules(project, |sheet, rule, out| {

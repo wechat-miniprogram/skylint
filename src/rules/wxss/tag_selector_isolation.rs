@@ -1,10 +1,8 @@
 //! 标签 / id 选择器在 Skyline 下不跨组件匹配。
 //!
-//! 引擎侧的证据（`skyline/style/selector_matcher.cc`）：页面/组件样式表走
-//! `MatchScopedRules`，命中前要求 `node.StyleScopeId() == rule_scope_id`；
-//! 标签选择器在 `tagNameStyleIsolation: legacy` 下改查全局标签规则表放宽，
-//! id 选择器那段**没有 legacy 分支**——所以 legacy 只救标签，救不了 id。
-//! 而 `app.wxss` 走 `MatchGlobalRules`，本来就不分作用域，不受影响。
+//! 引擎按作用域匹配：页面/组件的样式表命中前要先比对样式作用域。标签选择器在
+//! `tagNameStyleIsolation: legacy` 下改查全局标签规则表放宽，id 选择器**没有 legacy
+//! 分支**——所以 legacy 只救标签，救不了 id。`app.wxss` 本来就是全局规则，不分作用域。
 //!
 //! 于是迁移风险只有一类：页面 / 组件的样式表里，纯标签或纯 id 选择器命中了
 //! **别的单元**的节点。WebView 下这层 DOM 是扁平的、能命中；Skyline 下静默不再命中。
@@ -49,8 +47,9 @@ impl TagSelectorIsolation {
 
 /// 视觉用例：页面的 `view` 标签选择器穿透到组件内部的 `<view>`。
 ///
-/// 组件内部的 `#target` 从页面层查不到（选择器不跨组件边界），所以用 `target: ""`
-/// 整页比对：两端页面结构相同，只有组件内 `<view>` 是否吃到页面样式不同。
+/// 组件内部的节点从页面层查不到（选择器不跨组件边界），页面根的高度又两端相同（实测都是
+/// 336px，差值不在它身上），所以只能 `target: ""` 整页比对：两端页面结构相同，只有组件内
+/// `<view>` 是否吃到页面样式不同。
 static VISUAL_COMPONENTS: &[VisualComponent] = &[VisualComponent {
     name: "c",
     wxml: r#"<view class="inner">组件内容</view>"#,
@@ -66,7 +65,7 @@ static VISUAL_CASES: &[VisualCase] = &[VisualCase {
     wxss: "view { box-sizing: content-box; padding: 12px; background: #e33; }\n.spacer { height: 240px; background: #fff; }\n",
     js: None,
     expect: VisualExpect::Differ,
-    note: "页面 wxss 的 `view` 标签选择器命中了组件内的 `<view>`：WebView 下组件内多出 12px padding、盒高 48→72 CSS，页面因此比 Skyline 高 24 CSS；Skyline 不跨组件匹配（整页比对）。两端都显式写了 `box-sizing: content-box`，`.spacer` 的外高一致，剩余差异（整页 3.97%）只来自组件内节点能否吃到这条标签选择器；组件多出的红底与页面同色不可辨",
+    note: "页面 wxss 的 `view` 标签选择器命中了组件内的 `<view>`：WebView 下组件内多出 12px padding、盒高 48→72 CSS，页面因此比 Skyline 高 24 CSS；Skyline 不跨组件匹配。两端都显式写了 `box-sizing: content-box`，`.spacer` 的外高一致；组件多出的红底与页面同色不可辨",
     target: "",
 }];
 

@@ -44,6 +44,11 @@ impl Rule for MultiValueLimit {
         VISUAL_CASES
     }
 
+    /// 主张的就是这个属性：三层 background-image 超过上限，Skyline 把整条回退成 `none`。
+    fn visual_style_props(&self) -> crate::rules::VisualStyleProps {
+        &[("#target", &["background-image"])]
+    }
+
     fn check(&self, project: &Project) -> Vec<Diagnostic> {
         visit_declarations(project, |sheet, _rule, decl, out| {
             let doc = &sheet.doc;

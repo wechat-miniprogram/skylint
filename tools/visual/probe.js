@@ -207,6 +207,8 @@ function newRecord(testCase, shotsDir) {
     target: testCase.target,
     expect: testCase.expect,
     note: testCase.note,
+    styleProps: Array.isArray(testCase.style) ? testCase.style : [],
+    styleAbsent: Array.isArray(testCase.styleAbsent) ? testCase.styleAbsent : [],
     shots: {
       sky: path.join(shotsDir, `${testCase.slug}-sky.png`),
       wv: path.join(shotsDir, `${testCase.slug}-wv.png`),
@@ -241,6 +243,69 @@ async function rectOf(mp, selector) {
   }, selector)
   if (!rect) throw new Error(`元素 ${selector} 取不到 bbox`)
   return rect
+}
+
+async function stylesOf(mp, selector, props) {
+  return await mp.evaluate(
+    function (selector, props) {
+      return new Promise(function (resolve) {
+        wx.createSelectorQuery()
+          .select(selector)
+          .fields({ computedStyle: props }, function (r) {
+            resolve(r || null)
+          })
+          .exec()
+      })
+    },
+    selector,
+    props,
+  )
+}
+
+// 两端值格式不同（颜色 alpha 0~255 vs 0~1、rpx 舍入的亚像素差），直接比字符串全是噪声。
+// 只归一化能确定等价的两种：颜色和 px 长度；其余保持原值比对并原样输出。
+const LENGTH_TOLERANCE_PX = 0.5
+const ALPHA_TOLERANCE = 0.01
+
+function parseColor(value) {
+  const m = /^rgba?\(([^)]+)\)$/i.exec(String(value).trim())
+  if (!m) return null
+  const parts = m[1]
+    .split(/[\s,/]+/)
+    .filter(Boolean)
+    .map(Number)
+  if (parts.length < 3 || parts.some(Number.isNaN)) return null
+  const alpha = parts.length > 3 ? (parts[3] > 1 ? parts[3] / 255 : parts[3]) : 1
+  return [parts[0], parts[1], parts[2], alpha]
+}
+
+function parsePx(value) {
+  const m = /^(-?[\d.]+)px$/.exec(String(value).trim())
+  return m ? Number(m[1]) : null
+}
+
+/// Skyline 侧「取不到这个属性」的表示：shim 对未实现属性回空串，取不到时也可能直接缺键。
+function isAbsentValue(value) {
+  return value == null || String(value).trim() === ''
+}
+
+function sameStyleValue(a, b) {
+  if (a === b) return true
+  if (a == null || b == null) return false
+  const ca = parseColor(a)
+  const cb = parseColor(b)
+  if (ca && cb) {
+    return (
+      Math.abs(ca[0] - cb[0]) <= 1 &&
+      Math.abs(ca[1] - cb[1]) <= 1 &&
+      Math.abs(ca[2] - cb[2]) <= 1 &&
+      Math.abs(ca[3] - cb[3]) <= ALPHA_TOLERANCE
+    )
+  }
+  const pa = parsePx(a)
+  const pb = parsePx(b)
+  if (pa !== null && pb !== null) return Math.abs(pa - pb) <= LENGTH_TOLERANCE_PX
+  return false
 }
 
 async function systemInfo(mp) {
@@ -596,6 +661,22 @@ function writeReport(reportPath, records) {
           ? record.rectPixelDiffPctUnion
           : record.rectPixelDiffPct
       const regionMode = record.regionMode || (record.mode === 'page' ? 'page' : 'union（旧口径）')
+      const styleRows = [
+        ...(record.style || []).map(
+          item =>
+            `<tr${sameStyleValue(item.sky, item.wv) ? '' : ' class="diff"'}><td><code>${escapeHtml(item.name)}</code></td><td>${escapeHtml(String(item.sky))}</td><td>${escapeHtml(String(item.wv))}</td><td>两端同值</td></tr>`,
+        ),
+        ...(record.styleAbsentSample || []).map(
+          item =>
+            `<tr class="diff"><td><code>${escapeHtml(item.name)}</code></td><td><i>（取不到）</i></td><td>${escapeHtml(String(item.wv))}</td><td>Skyline 无此属性</td></tr>`,
+        ),
+      ]
+      const styleTable = styleRows.length
+        ? `<table class="style">
+              <thead><tr><th>属性</th><th>Skyline</th><th>WebView</th><th>口径</th></tr></thead>
+              <tbody>${styleRows.join('')}</tbody>
+            </table>`
+        : ''
       const metrics = record.error
         ? `<p class="error">${escapeHtml(record.error)}</p>`
         : record.mode === 'page'
@@ -624,6 +705,7 @@ function writeReport(reportPath, records) {
         <p class="note">${escapeHtml(record.note)}</p>
         <p class="meta">mode <code>${escapeHtml(record.mode)}</code> · target <code>${escapeHtml(record.target)}</code> · expect <code>${escapeHtml(record.expect)}</code> · page <code>${escapeHtml(record.page)}</code></p>
         ${metrics}
+        ${styleTable}
         <div class="shots">
           <figure><figcaption>Skyline</figcaption>${imageTag(record.shots && record.shots.sky)}</figure>
           <figure><figcaption>WebView</figcaption>${imageTag(record.shots && record.shots.wv)}</figure>
@@ -653,6 +735,9 @@ function writeReport(reportPath, records) {
   .near { border: 1px solid #e0c080; border-radius: 8px; padding: 4px 16px; margin-bottom: 20px; }
   .near h2 { font-size: 14px; }
   .case { border: 1px solid #ddd; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+  table.style { border-collapse: collapse; font-size: 12px; margin: 8px 0; }
+  table.style th, table.style td { border: 1px solid #e3e3e3; padding: 3px 8px; text-align: left; }
+  table.style tr.diff td { background: #fff3f3; font-weight: 600; }
   .case.fail { border-color: #e0a0a0; }
   .case.error { border-color: #d08a00; }
   header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -702,6 +787,15 @@ async function collectCase(testCase, record, ctx) {
     mode === 'element'
       ? await withTimeout(rectOf(sky, testCase.target), RECT_TIMEOUT_MS, `sky 取 bbox(${testCase.target}) `)
       : null
+  const styleProps = [...new Set([...record.styleProps, ...record.styleAbsent])]
+  const skyStyle =
+    mode === 'element' && styleProps.length
+      ? await withTimeout(
+          stylesOf(sky, testCase.target, styleProps),
+          RECT_TIMEOUT_MS,
+          `sky 取计算样式(${testCase.target}) `,
+        )
+      : null
   shotSky(minidevBin, skyBase, record.shots.sky)
 
   await withTimeout(wv.reLaunch(pagePath), RELAUNCH_TIMEOUT_MS, `wv reLaunch ${pagePath} `)
@@ -714,6 +808,14 @@ async function collectCase(testCase, record, ctx) {
   const wvRect =
     mode === 'element'
       ? await withTimeout(rectOf(wv, testCase.target), RECT_TIMEOUT_MS, `wv 取 bbox(${testCase.target}) `)
+      : null
+  const wvStyle =
+    mode === 'element' && styleProps.length
+      ? await withTimeout(
+          stylesOf(wv, testCase.target, styleProps),
+          RECT_TIMEOUT_MS,
+          `wv 取计算样式(${testCase.target}) `,
+        )
       : null
   fs.writeFileSync(
     record.shots.wv,
@@ -812,7 +914,58 @@ async function collectCase(testCase, record, ctx) {
   } else {
     record.blankSide = null
   }
-  record.ok = verdict(testCase.expect, record.bboxEdgeDiffDevice, record.rectPixelDiffPct)
+  record.pixelVerdict = verdict(testCase.expect, record.bboxEdgeDiffDevice, record.rectPixelDiffPct)
+  if (styleProps.length) {
+    if (!skyStyle || !wvStyle) {
+      record.ok = false
+      record.verdict = 'error'
+      record.error = `元素 ${testCase.target} 取不到计算样式（sky=${!!skyStyle} wv=${!!wvStyle}）`
+      return
+    }
+    // 每次取样的完整结果都留档：判定只看声明过的属性，但排查时要能看到旁边的值。
+    record.styleSample = styleProps.map(name => ({
+      name,
+      sky: skyStyle[name],
+      wv: wvStyle[name],
+    }))
+
+    // 一类：两端都实现，比「值」。
+    const diffs = record.styleProps
+      .map(name => ({ name, sky: skyStyle[name], wv: wvStyle[name] }))
+      .filter(item => !sameStyleValue(item.sky, item.wv))
+    record.style = record.styleSample.filter(item => record.styleProps.includes(item.name))
+    record.styleDiffCount = diffs.length
+
+    // 另一类：断言 Skyline 侧取不到值、WebView 侧取得到。两个条件缺一即 error——
+    // 拼错的属性名在两端都取不到，或「其实已经实现了」在 Skyline 侧有值，都要立刻暴露。
+    record.styleAbsentSample = record.styleAbsent.map(name => {
+      const sky = skyStyle[name]
+      const wv = wvStyle[name]
+      return { name, sky, wv, asserted: isAbsentValue(sky) && !isAbsentValue(wv) }
+    })
+    const absentBroken = record.styleAbsentSample.filter(item => !item.asserted)
+    if (absentBroken.length) {
+      record.ok = false
+      record.verdict = 'error'
+      record.error =
+        `styleAbsent 断言不成立：${absentBroken
+          .map(item => `\`${item.name}\`（skyline=${JSON.stringify(item.sky)} webview=${JSON.stringify(item.wv)}）`)
+          .join('、')}。要求 Skyline 侧为空、WebView 侧有值——` +
+        '两边都空通常是属性名拼错或该属性不存在，Skyline 有值说明它其实已经实现了'
+      return
+    }
+
+    // 证据：值不同，或「Skyline 缺这个属性」被验证成立。
+    const absentEvidence = record.styleAbsent.length > 0
+    record.styleVerdict =
+      testCase.expect === 'differ'
+        ? diffs.length > 0 || absentEvidence
+        : diffs.length === 0 && !absentEvidence
+    // 声明了属性就不再靠像素：像素差作为旁证记录在 pixelVerdict 里。
+    record.ok = record.styleVerdict
+  } else {
+    record.ok = record.pixelVerdict
+  }
   record.weakEvidence =
     weakByPixels(record.bboxEdgeDiffDevice, record.rectPixelDiffPct) || record.blankSide === 'both'
 }

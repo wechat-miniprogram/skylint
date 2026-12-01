@@ -54,6 +54,11 @@ impl Rule for NestedTextBlock {
         VISUAL_CASES
     }
 
+    /// `display: block` 在 WebView 里多断两行、Skyline 忽略后只占一行，行数差就落在 `#target` 的 used height 上。
+    fn visual_style_props(&self) -> crate::rules::VisualStyleProps {
+        &[("#target", &["height"])]
+    }
+
     fn check(&self, project: &Project) -> Vec<Diagnostic> {
         let mut out = Vec::new();
         for_each_element(project, self.target(), |site| {

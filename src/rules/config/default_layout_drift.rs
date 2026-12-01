@@ -8,6 +8,10 @@
 //! `box-sizing` 的默认值差异不在本规则里：它和「声明了非法值 / `initial` 的回落值不同」
 //! 是同一个修法与同一个属性，统一在 `skyline/box-sizing` 报（那里同样带热点文档列表）。
 //!
+//! 开关管不到 `<text>`：WebView 里 `text` 是 `inline`，Skyline 下未开开关时是 `flex`、
+//! 开了是 `block`，两种都不是 `inline`。这一项没有开关能对齐，inline 布局的实际落差由
+//! `skyline/inline-run` 逐元素判，本规则只在消息里点明「开关只对齐那三项」。
+//!
 //! 一个刻意的取舍：
 //! - 工程里存在 Skyline 页面、或**根本没有声明 renderer**（工具按 Skyline 默认口径检查）时判。
 //!   后者是「准备迁移」的工程：97 条 `flex-direction` 之类的告警全都由这一处配置引起，
@@ -55,6 +59,11 @@ impl Rule for DefaultLayoutDrift {
         VISUAL_CASES
     }
 
+    /// 主张的就是默认布局的落差：未开 defaultDisplayBlock 时 Skyline 目标元素是 flex 列，WebView 是 block。
+    fn visual_style_props(&self) -> crate::rules::VisualStyleProps {
+        &[("#target", &["display", "flex-direction", "align-items"])]
+    }
+
     fn check(&self, project: &Project) -> Vec<Diagnostic> {
         if !super::applicable_renderer_options(project) {
             return Vec::new();
@@ -77,7 +86,7 @@ impl Rule for DefaultLayoutDrift {
                 column,
                 "/rendererOptions/skyline/defaultDisplayBlock",
                 "app 级未开启 defaultDisplayBlock：Skyline 下 display 默认 flex、flex-direction 默认 column、align-items 默认 stretch，与 WebView 的 block 布局不同，子元素都按 flex item 计算（垂直外边距不再折叠，宽高与对齐语义都变）；此外 position 默认 relative（WebView 是 static），没有开关能对齐",
-                "在 app.json 的 rendererOptions.skyline 里开启 defaultDisplayBlock: true 可让这三项对齐 WebView",
+                "在 app.json 的 rendererOptions.skyline 里开启 defaultDisplayBlock: true 可让这三项对齐 WebView；`<text>` 不在此列——它在 Skyline 下始终是块级（WebView 是 inline），这部分由 skyline/inline-run 逐元素判",
             ));
         }
         out

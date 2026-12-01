@@ -64,7 +64,7 @@ static VISUAL_CASES: &[VisualCase] = &[VisualCase {
     js: None,
     expect: VisualExpect::Differ,
     note: "父级 text-align:center 时 WebView 把 <image> 行内居中；Skyline 的 <image> 是块级盒，紧贴左边",
-    target: "",
+    target: "#target",
 }];
 
 impl Rule for ImageBlockLayout {
@@ -78,6 +78,11 @@ impl Rule for ImageBlockLayout {
 
     fn visual_cases(&self) -> &'static [VisualCase] {
         VISUAL_CASES
+    }
+
+    /// 主张就是这个属性：WebView 的 `<image>` 是 inline-block，Skyline 是块级盒。
+    fn visual_style_props(&self) -> crate::rules::VisualStyleProps {
+        &[("#target", &["display"])]
     }
 
     fn check(&self, project: &Project) -> Vec<Diagnostic> {
