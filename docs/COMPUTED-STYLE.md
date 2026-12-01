@@ -1,5 +1,7 @@
 # 跨渲染器计算样式对比
 
+上手步骤见 [COMPUTED-STYLE-USAGE.md](./COMPUTED-STYLE-USAGE.md)。
+
 同一个页面用 Skyline 和 WebView 各渲染一次，逐节点比计算样式。它不是规则：没有
 「应该是什么」的预期，产出的是一份差异报告加一份对账，用来看两端到底哪里不一样。
 
@@ -50,9 +52,9 @@ skylint computed-style capture --endpoint ws://127.0.0.1:9521 --out .visual/wv -
 
 **夹具别依赖 app 级与页面级 renderer 的冲突。** 踩过一次：`pages/index/index.json`
 留着 `"renderer": "skyline"` 的页面级覆盖，`app.json` 又写了 `renderer: "webview"`，
-结果 minidev 按页面级渲染成 skyline、开发者工具按 app 级渲染成 webview —— 同一份工程
-两边跑的不是同一个渲染器。这类冲突两个宿主的取舍不同（实测），页面级 renderer 显式
-写成目标值即可，上面的 `--renderer` 核对会拦住贴错的标签。
+结果一个宿主按页面级配置渲染成 skyline，另一个按 app 级渲染成 webview —— 同一份工程
+两边跑的不是同一个渲染器。这类冲突不同宿主的取舍可能不同（实测），页面级 renderer
+显式写成目标值即可，上面的 `--renderer` 核对会拦住贴错的标签。
 
 工具版本会变，协议方法不是公开契约。`probe` 把用得到的方法各发一次，看这个版本还
 支持哪些：
