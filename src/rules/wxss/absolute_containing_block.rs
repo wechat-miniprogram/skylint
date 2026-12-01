@@ -1,9 +1,7 @@
 //! `skyline/absolute-containing-block`：`position: absolute` 的定位基准两端不同。
 //!
-//! Skyline 的 `position` 初值就是 `relative`（`style/computed_style.h:1730` 的
-//! `PositionType{Tag::Relative}`），布局又交给 Yoga（`style/style_builder.cc:786`
-//! `yoga_node.SetPositionType(...)`）：Yoga 里绝对定位的子节点永远按**直接父节点**
-//! 定位，没有 CSS 的「最近已定位祖先」概念。
+//! Skyline 的 `position` 初值就是 `relative`，布局整体交给 Yoga：Yoga 里绝对定位的
+//! 子节点永远按**直接父节点**定位，没有 CSS 的「最近已定位祖先」概念。
 //!
 //! WebView 按 CSS 语义，包含块是最近的 `position != static` 祖先；一层都没有时是
 //! 初始包含块（页面）。于是只要「最近的已定位祖先不是直接父节点」，两端就会不同：

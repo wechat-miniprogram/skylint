@@ -181,7 +181,7 @@ const CONSTRAINTS: &[Constraint] = &[
         tag: "sticky-header",
         relation: Relation::RendersFirst,
         severity: Severity::Error,
-        help: "把内容收进一个直接子节点（`sticky_header.cc` 只把 `GetChildHandle()` 交给 Dart），多写的子节点会被静默丢弃",
+        help: "把内容收进一个直接子节点（只有第一个子节点参与原生粘性头部布局），多写的子节点会被静默丢弃",
     },
     Constraint {
         tag: "nested-scroll-header",

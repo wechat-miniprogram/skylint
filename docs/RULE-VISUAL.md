@@ -136,8 +136,8 @@ fn visual_style_absent_props(&self) -> VisualStyleProps {
 
 实测过的「看起来可疑、其实一致」的三项，别再重复排查：`flex-shrink`（8 组用例两端逐项相等，
 包括 `flex: 1` / `flex: none` / `flex: 0 0 auto` 的 shorthand 解析）、`border: 0.5px solid`
-（两端都是 `0.5px` / `solid`）、`font-weight`（源码 `css/css_properties/font_weight.cc` 把数值
-四舍五入到百位、序列化 W100~W900，数值字重完全支持）。三者在工程页面上出现差异都是状态错位。
+（两端都是 `0.5px` / `solid`）、`font-weight`（数值四舍五入到百位、
+序列化 W100~W900，数值字重完全支持）。三者在工程页面上出现差异都是状态错位。
 
 
 规则级夹具（不是用例级）：

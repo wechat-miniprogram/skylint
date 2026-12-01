@@ -884,7 +884,7 @@ mod tests {
         super::renders_first_violation(element(&doc, "sticky-header"))
     }
 
-    /// 文本与元素各占一个直接子节点：`GetChildHandle()` 会先拿到文本，`<view>` 被丢弃。
+    /// 文本与元素各占一个直接子节点：原生实现只取第一个子节点，先拿到文本，`<view>` 被丢弃。
     #[test]
     fn renders_first_counts_text_and_element() {
         let message = renders_first("<sticky-header>标题<view/></sticky-header>").unwrap();
