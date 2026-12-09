@@ -27,6 +27,8 @@ const PAGE_DATA: &str = "Page.getData";
 const PAGE_ELEMENTS: &str = "Page.getElements";
 const ELEMENT_ATTRIBUTES: &str = "Element.getAttributes";
 const ELEMENT_STYLES: &str = "Element.getStyles";
+const CDP_ENABLE: &str = "App.CDPEnable";
+const CDP_COMMAND: &str = "App.CDPCommand";
 
 /// 采集的默认属性集：覆盖布局、排版、绘制、定位四类，够判断「两端哪里不一样」。
 /// 需要更多时用 `--props` 覆盖（Skyline 固定 108 条 longhand，WebView 是浏览器实际
@@ -112,6 +114,8 @@ const PROBE_METHODS: &[&str] = &[
     "Element.getParent",
     "Page.getWXML",
     "App.captureScreenshot",
+    CDP_ENABLE,
+    CDP_COMMAND,
 ];
 
 #[derive(Debug, Clone, Default)]
@@ -192,6 +196,25 @@ pub fn relaunch(client: &mut Client, url: &str) -> Result<()> {
         bail!("reLaunch {url} 失败：{err_msg}");
     }
     Ok(())
+}
+
+/// 整个文档的节点树（`DOM.getDocument`，`depth: -1` 一次抓全）。
+///
+/// 走 `App.CDPCommand` 而不是宿主的调试端口：开发者工具与 minidev 的自动化端点
+/// 都实现了这条命令，所以抓树与采集共用同一个入口，也不要求宿主导出 CDP。
+/// 返回的节点带 `nodeId`，可以继续拿去做 `DOM.getBoxModel` 之类的查询。
+pub fn document(client: &mut Client) -> Result<Value> {
+    client.call(CDP_ENABLE, json!({}))?;
+    let result = client.call(
+        CDP_COMMAND,
+        json!({ "domain": "DOM", "method": "getDocument", "params": { "depth": -1 } }),
+    )?;
+    result.get("root").cloned().ok_or_else(|| {
+        anyhow!(
+            "DOM.getDocument 没返回 root：{}",
+            short(&result.to_string())
+        )
+    })
 }
 
 pub fn elements(client: &mut Client, page_id: u64) -> Result<Vec<Element>> {

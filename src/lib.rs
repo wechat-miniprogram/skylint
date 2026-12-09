@@ -26,6 +26,7 @@ pub mod project;
 pub mod render;
 pub mod report;
 pub mod rules;
+pub mod runtime;
 pub mod suppress;
 pub mod wxml_graph;
 

@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -69,6 +69,8 @@ enum Command {
     /// 跨渲染器的计算样式对比：只读快照，不碰工程、不联网（Agent / CI 调用）
     #[command(name = "computed-style", subcommand)]
     ComputedStyle(ComputedStyleCommand),
+    /// 运行期抓取：抓真在跑的页面结构，并合成可直接检查的工程
+    Runtime(RuntimeArgs),
 }
 
 /// `skylint graph`：只读 `usingComponents`，不跑规则。
@@ -538,6 +540,7 @@ fn main() -> ExitCode {
         Some(Command::Migration(command)) => run_migration(command),
         Some(Command::Graph(args)) => run_graph(args),
         Some(Command::ComputedStyle(command)) => run_computed_style(command),
+        Some(Command::Runtime(args)) => run_runtime(args),
         None => run_check(cli),
     }
 }
@@ -2018,6 +2021,167 @@ fn print_verify(report: &migrate::VerifyReport, unknown_rules: &[String]) {
             unknown_rules.join("、")
         );
     }
+}
+
+#[derive(Debug, Args)]
+struct RuntimeArgs {
+    /// 自动化端点：`cli auto --auto-port <port>` 或宿主提供的 `/automator`
+    #[arg(long, value_name = "URL", default_value = "ws://127.0.0.1:9520")]
+    endpoint: String,
+
+    /// 页面清单：JSON 数组，元素是页面路径（`pages/a/b/c`）
+    #[arg(long, value_name = "FILE")]
+    pages: PathBuf,
+
+    /// 路由参数：单个 JSON 文件，或装满 JSON 的目录
+    #[arg(long, value_name = "PATH")]
+    routes: Option<PathBuf>,
+
+    /// dump 输出目录
+    #[arg(long, value_name = "DIR", default_value = "dumps")]
+    out: PathBuf,
+
+    /// 每页等多久再抓树（毫秒）；页面首屏慢就调大
+    #[arg(long, default_value_t = 9000)]
+    wait: u64,
+
+    /// 单次请求的超时（毫秒）
+    #[arg(long, value_name = "MS", default_value_t = 30000)]
+    timeout: u64,
+
+    /// 工程根目录（取页面 wxss 与 app.json 的兼容开关）
+    #[arg(long, value_name = "DIR")]
+    project: PathBuf,
+
+    /// 输出 JSON（机器可读）：报告抓取结局
+    #[arg(long)]
+    json: bool,
+}
+
+fn read_pages(path: &Path) -> Result<Vec<String>, String> {
+    let source = std::fs::read_to_string(path)
+        .map_err(|error| format!("读取页面清单 {} 失败：{error}", path.display()))?;
+    let pages: Vec<String> = serde_json::from_str(&source)
+        .map_err(|error| format!("{} 不是字符串数组：{error}", path.display()))?;
+    if pages.is_empty() {
+        return Err(format!("{} 是空的", path.display()));
+    }
+    Ok(pages)
+}
+
+fn read_routes(path: Option<&Path>) -> HashMap<String, serde_json::Value> {
+    let mut routes = HashMap::new();
+    let Some(path) = path else {
+        return routes;
+    };
+    if path.is_dir() {
+        let Ok(entries) = std::fs::read_dir(path) else {
+            return routes;
+        };
+        let mut files: Vec<PathBuf> = entries
+            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+            .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+            .collect();
+        // 目录里的文件名即优先级（`a.json` 先于 `b.json`），与构建脚本口径一致。
+        files.sort();
+        for file in files {
+            merge_routes(&mut routes, &file);
+        }
+    } else {
+        merge_routes(&mut routes, path);
+    }
+    routes
+}
+
+fn merge_routes(routes: &mut HashMap<String, serde_json::Value>, path: &Path) {
+    let Ok(source) = std::fs::read_to_string(path) else {
+        return;
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&source) else {
+        return;
+    };
+    let Some(map) = value.as_object() else {
+        return;
+    };
+    for (page, params) in map {
+        routes.insert(page.clone(), params.clone());
+    }
+}
+
+fn run_runtime(args: RuntimeArgs) -> ExitCode {
+    let pages = match read_pages(&args.pages) {
+        Ok(pages) => pages,
+        Err(error) => {
+            eprintln!("skylint: {error}");
+            return ExitCode::from(2);
+        }
+    };
+    let options = skylint::runtime::DumpOptions {
+        endpoint: args.endpoint.clone(),
+        pages,
+        routes: read_routes(args.routes.as_deref()),
+        out: args.out.clone(),
+        wait: std::time::Duration::from_millis(args.wait),
+        timeout: std::time::Duration::from_millis(args.timeout),
+    };
+    let summary = match skylint::runtime::dump::run(options) {
+        Ok(summary) => summary,
+        Err(error) => {
+            eprintln!("skylint: {error}");
+            return ExitCode::from(2);
+        }
+    };
+    if args.json {
+        match serde_json::to_string_pretty(&summary) {
+            Ok(text) => println!("{text}"),
+            Err(error) => {
+                eprintln!("skylint: 序列化失败：{error}");
+                return ExitCode::from(2);
+            }
+        }
+    }
+    let failed: Vec<&skylint::runtime::PageOutcome> = summary
+        .outcomes
+        .iter()
+        .filter(|outcome| outcome.status != "ok")
+        .collect();
+    if !failed.is_empty() {
+        eprintln!("skylint: {} 页没抓到树：", failed.len());
+        for outcome in &failed {
+            let reason = outcome.reason.as_deref().unwrap_or(outcome.status.as_str());
+            eprintln!("  · {} — {reason}", outcome.page);
+        }
+    }
+    if failed.len() == summary.outcomes.len() {
+        eprintln!("skylint: 一页都没抓到：确认 --cdp 指向运行中的小程序，且页面能渲染");
+        return ExitCode::from(2);
+    }
+
+    // 抓完顺手合成：之后直接 `skylint <out>/wxml` 就是一次普通检查。
+    let built = match skylint::runtime::synth::build(&args.project, &args.out) {
+        Ok(built) => built,
+        Err(error) => {
+            eprintln!("skylint: 合成工程失败：{error}");
+            return ExitCode::from(2);
+        }
+    };
+    if !built.skipped.is_empty() {
+        eprintln!("skylint: {} 页没合成：", built.skipped.len());
+        for (page, reason) in &built.skipped {
+            eprintln!("  · {page} — {reason}");
+        }
+    }
+    if built.pages.is_empty() {
+        eprintln!("skylint: 没有可合成的页面");
+        return ExitCode::from(2);
+    }
+    println!(
+        "合成工程：{}（{} 页）→ 直接检查：skylint {}",
+        built.dir.display(),
+        built.pages.len(),
+        built.dir.display()
+    );
+    ExitCode::SUCCESS
 }
 
 #[cfg(test)]

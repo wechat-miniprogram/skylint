@@ -1,71 +1,41 @@
 # skylint
 
-Skyline 小程序迁移检查工具。适合 Webview 小程序使用 Agent 一轮迁移到 Skyline 渲染、或存量 Skyline 小程序反向适配 PC 端等不支持 Skyline 的环境到 Webview 渲染。
+Skyline 小程序迁移检查工具：WebView 迁到 Skyline 会在哪坏，或者 Skyline 退回 WebView 会静默丢什么。
 
 > [!NOTE]
-> 本工具已完全重写。极大程度增加了规则条目数量；同时通过引入小程序源码工程图解析、glass-easel 模板编译器和 CSS Parser 提高了规则的准确性。
->
-> 项目在快速迭代中。
-
-## 构建
-
-```bash
-cargo build --release       
-```
+> 规则基于小程序源码工程图、glass-easel 模板编译器与 CSS Parser 分析，不做正则匹配。项目在快速迭代中。
 
 ## 安装
 
 ```bash
-# 使用 cargo
 cargo install skylint
-
-# 使用 mise
 mise use -g github:wechat-miniprogram/skylint
-mise use -g cargo:skylint
 ```
+
+从源码构建：`cargo build --release`。
 
 ## 使用
 
 ```bash
-# 默认检查当前目录
-skylint
-
-# 指定项目根
-skylint ../my-miniapp
-
-# 只检查一个文件
-skylint page.wxml
-skylint app.wxss
-
-# 机器可读输出（CI / Agent 使用）
-skylint --json
-
-# 跳过某些规则（可重复）
-skylint --ignore skyline/no-pseudo --ignore skyline/flex-direction
-
-# 只跑某几条规则（写规则、回归时用）
-skylint --only skyline/box-sizing
+skylint                    # 检查当前目录
+skylint ../my-miniapp      # 指定工程根
+skylint page.wxml          # 只检查一个文件
+skylint --json             # 机器可读（CI / Agent）
+skylint --ignore skyline/no-pseudo    # 跳过规则（可重复）
+skylint --only skyline/box-sizing     # 只跑指定规则
 ```
+
+默认按 Skyline 口径检查；反向适配用 `--target webview`。
 
 ### 收窄范围
 
-默认检查整个工程。以下开关都在**全量分析之后**过滤诊断，所以跨文件规则
-（组件是否注册、样式继承、共享样式）仍然看到完整工程：
+以下开关都在全量分析之后过滤诊断，跨文件规则仍然看到完整工程：
 
 ```bash
-# 只看某个页面 / 组件（`unit:` 前缀与 `.wxml` 后缀都可省）
-skylint --unit pages/detail/index
-skylint --unit unit:pages/detail/index.wxml --unit components/card/card
-
-# 只看路径匹配的诊断（glob：`*` 跨 `/`）
-skylint --include '**/components/**' --exclude '**/vendor/**'
-
-# 只看 git 里改过的文件所影响的单元（默认对比 HEAD，含未跟踪新文件）
-skylint --changed
-skylint --changed --since origin/main
-
-# 只保留不低于某级别的诊断
-skylint --min-severity error
+skylint --unit pages/detail/index       # 只看某个页面 / 组件
+skylint --include '**/components/**'    # 只看路径匹配的诊断
+skylint --changed --since origin/main   # 只看改动影响的单元
+skylint --min-severity error            # 只保留该级别及以上
 ```
 
 依赖关系只看 `usingComponents`，不跑规则：
@@ -115,26 +85,34 @@ skylint computed-style compare ./snap/skyline ./snap/webview --json   # 机器�
 [docs/COMPUTED-STYLE-USAGE.md](docs/COMPUTED-STYLE-USAGE.md)；快照格式、三道可比性
 门槛与属性口径见 [docs/COMPUTED-STYLE.md](docs/COMPUTED-STYLE.md)。
 
-### 抑制单行
+### 运行期检查
 
-注释紧贴在被抑制行的上一行：
+静态检查读源码 WXML，读不到运行期才生成的结构（Taro 的页面 WXML 只有一行 `taro_tmpl`）。`runtime` 连上开发者工具的自动化端点，把每页真正要渲染的元素树抓下来，连同页面 wxss 合成一份普通工程，之后按常规检查：
+
+```bash
+skylint runtime --endpoint ws://127.0.0.1:9520 \
+  --pages pages.json --routes mock/routes \
+  --project ./my-miniapp --out dumps
+
+skylint dumps/wxml
+```
+
+`--pages` 是页面路径数组；`--routes` 是 query 参数（单个 JSON 或目录）。`--out` 下 `*.json` 是每页的抓取证据，`report.json` 是每页结局，`wxml/` 是合成工程——dump 还在就能离线复跑。抓不到树的页会逐条列出，不静默跳过。
+
+拿到的是渲染后的树（`wx:if` 已结算、循环已展开），适合看实际差异，不适合反推源码结构。
+
+### 抑制
 
 ```html
 <!-- skylint-disable-next-line -->
-<view>{{a}}<image/></view>
-
-<!-- 只抑制指定规则 -->
 <!-- skylint-disable-next-line skyline/no-pseudo -->
-<view class="a b" />
 ```
 
-WXSS 里用 `/* skylint-disable-next-line */` 同样有效。
+WXSS 里用 `/* skylint-disable-next-line */`。
 
-退出码：`0` 没有问题，`1` 达到失败阈值（默认有 error），`2` 项目加载失败。
-阈值可用 `--fail-on warning` 收紧、或用 `--max-warnings 20` 给 warning 留额度。
+退出码：`0` 通过，`1` 达到失败阈值（默认有 error），`2` 加载失败；阈值可用 `--fail-on warning`、`--max-warnings N` 调整。
 
-只想要检查结果、不要 CLI 依赖时，直接依赖库 `skylint`；分层与用法见
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+作为库使用见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
 ## License
 
