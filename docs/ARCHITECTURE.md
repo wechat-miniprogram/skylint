@@ -11,6 +11,7 @@
 | 引擎 | `src/project`、`src/input`、`src/matcher`、`src/wxml_graph.rs`、`src/rules`、`src/diag.rs`、`src/report.rs`、`src/suppress.rs` | 工程加载、模板/样式/脚本解析、选择器匹配、运行时父子关系、全部规则、诊断与报告数据、抑制 |
 | 事实层 | `src/inspect.rs`、`src/migrate`、`src/graph.rs` | 「这个元素为什么这么判」、迁移工具的 plan / job / baseline / ledger，以及页面与组件之间的依赖图 |
 | 集成层 | `src/render.rs`、`src/main.rs` | 终端渲染（miette）、`skylint` 二进制（clap） |
+| 运行期 | `src/runtime` | 经自动化端点（`App.CDPCommand`）抓运行期元素树（dump），再合成工程交给现有规则 |
 
 依赖方向只有「集成 → 引擎」，引擎不引用 `render`，也不引用 clap。
 
@@ -51,6 +52,16 @@ println!("{}", report.to_json());
 - 单文件视图用 `Project::single_file(path)`（不要求工程结构，跨文件规则也没东西可比）；
 - 需要某一元素的计算值时不要自己重算级联，用 `skylint::rules::wxml::resolved_property`
   等函数——它们和规则用的是同一套实现。
+
+## 运行期模式为什么不进引擎
+
+`src/runtime` 是「取数据」而不是「判断」：它只做两件事——经自动化端点（`App.CDPCommand`
+的 `DOM.getDocument`）把页面真正要渲染的元素树抓下来，再把 dump 合成一份临时工程
+（`<dumps>/wxml`，页面路径与原工程一一对应）。判断部分完全复用 [`Registry`]，所以
+运行期与静态检查的结论口径一致，规则也不用知道数据从哪来。
+
+代价与边界：拿到的是**渲染后的树**（`wx:if` 已结算、循环已展开），所以它回答「两端实际
+差异」而不回答「源码结构」；抓取需要跑着一个宿主，检查不需要——dump 可以进 CI。
 
 ## 集成层怎么加
 
